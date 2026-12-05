@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">行程轨迹 V1.10</string>
+    <string name="app_name">行程轨迹 V1.12</string>
     <color name="app_icon_background">#155943</color>
     <style name="Theme.RoadLog" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>

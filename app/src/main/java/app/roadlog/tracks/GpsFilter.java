@@ -11,6 +11,12 @@ final class GpsFilter {
     private TrackPoint previous;
     private long stoppedSince = -1;
 
+    GpsFilter() {}
+
+    GpsFilter(TrackPoint previous) {
+        this.previous = previous;
+    }
+
     TrackPoint accept(Fix fix, boolean sourceChanged) {
         if (!Geo.validCoordinates(fix.latitude(), fix.longitude()) || fix.offsetMs() < 0
                 || !Double.isFinite(fix.accuracyM()) || fix.accuracyM() <= 0) {

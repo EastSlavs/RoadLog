@@ -126,7 +126,7 @@ final class TileStore {
         connection.setConnectTimeout(6_500);
         connection.setReadTimeout(8_000);
         connection.setUseCaches(true);
-        connection.setRequestProperty("User-Agent", "RoadLog/1.10 (Android; app.roadlog.tracks.v11)");
+        connection.setRequestProperty("User-Agent", "RoadLog/1.12 (Android; app.roadlog.tracks.v11)");
         connection.setRequestProperty("Accept", "image/png,image/jpeg,image/webp");
         if (offlineCacheOnly) connection.setRequestProperty("Cache-Control", "only-if-cached, max-stale=604800");
         try {

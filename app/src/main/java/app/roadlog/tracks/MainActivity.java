@@ -69,6 +69,9 @@ public final class MainActivity extends Activity {
     private LinearLayout modeGrid;
     private TextView modeHint;
     private LinearLayout recordButton;
+    private AlertDialog stopConfirmation;
+    private String confirmingStopId;
+    private String pendingStopId;
     private TextView liveTitle;
     private TextView liveTime;
     private TextView liveDistance;
@@ -101,6 +104,27 @@ public final class MainActivity extends Activity {
         render();
         readLatest();
         if (state != null && state.getBoolean("recording_settings")) recordingSettings.show();
+        handleStopAction(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleStopAction(intent);
+    }
+
+    private void handleStopAction(Intent intent) {
+        if (intent == null || !RecorderService.CONFIRM_STOP.equals(intent.getAction())) return;
+        // Consume this one-shot UI request. Activity recreation must not redisplay it.
+        setIntent(new Intent(this, MainActivity.class));
+        Uri target = intent.getData();
+        if (target == null || !"roadlog-confirm-stop".equals(target.getScheme())) return;
+        String id = target.getSchemeSpecificPart();
+        if (RecorderService.currentRecorder(id) == null) return;
+        switchTo(Tab.RECORD);
+        pendingStopId = id;
+        updateStopConfirmation(RecorderService.live);
     }
 
     private void installLayout() {
@@ -188,6 +212,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        pendingStopId = null;
+        if (stopConfirmation != null) stopConfirmation.dismiss();
         releaseMap();
         recordingSettings.close();
         backup.close();
@@ -210,6 +236,7 @@ public final class MainActivity extends Activity {
         @Override
         public void run() {
             RecorderService.Live state = RecorderService.live;
+            updateStopConfirmation(state);
             if (state.running()) pendingStartAt = 0;
             if (pendingStartAt != 0 && !startPending()) {
                 pendingStartAt = 0;
@@ -288,7 +315,7 @@ public final class MainActivity extends Activity {
         LinearLayout heading = ui.column();
         heading.addView(ui.title("行程轨迹", 26));
         ui.gap(heading, 3);
-        heading.addView(ui.text(activeLayout ? "行程数据保存在手机上" : "V1.10 · 无需设置目的地",
+        heading.addView(ui.text(activeLayout ? "行程数据保存在手机上" : "V1.12 · 无需设置目的地",
                 12.5f, Ui.SECONDARY, false));
         header.addView(heading, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
         header.addView(ui.button("设置", null, Ui.MINT, Ui.ACCENT, this::showSettings));
@@ -549,7 +576,7 @@ public final class MainActivity extends Activity {
         LocationCapture.Status capture = state.capture();
         long samplingGap = Math.max(background.longestSampleIntervalMs(),
                 state.elapsed() - (state.lastPoint() == null ? 0 : state.lastPoint().offsetMs()));
-        String detail = "RoadLog V1.10\n"
+        String detail = "RoadLog V1.12\n"
                 + "用时 " + Formatting.elapsed(state.elapsed()) + " · 入轨 " + state.trip().pointCount() + " 点\n"
                 + "GPS " + capture.gps() + " · 融合 " + capture.fused()
                 + " · 高德 " + capture.amap() + " · 网络 " + capture.network() + "\n"
@@ -562,12 +589,32 @@ public final class MainActivity extends Activity {
                 + " · " + background.gpsBroadcastFixes() + " 点\n"
                 + "持续卫星追踪 " + (background.fullTrackingRequested() ? "已请求" : "未启用") + "\n"
                 + recordingSettings.statusSummary();
-        new AlertDialog.Builder(this).setTitle("定位诊断").setMessage(detail)
+        showDiagnosis(detail, true);
+    }
+
+    private void showDiagnosis(String detail, boolean live) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("定位诊断").setMessage(detail)
                 .setPositiveButton("复制诊断", (dialog, which) ->
                         getSystemService(ClipboardManager.class).setPrimaryClip(
                                 ClipData.newPlainText("RoadLog 定位诊断", detail)))
-                .setNeutralButton("后台设置", (dialog, which) -> recordingSettings.show())
-                .setNegativeButton("关闭", null).show();
+                .setNegativeButton("关闭", null);
+        if (live) builder.setNeutralButton("后台设置", (dialog, which) -> recordingSettings.show());
+        builder.show();
+    }
+
+    private void showSavedDiagnosis(Trip trip) {
+        int request = renderId;
+        app.reads.execute(() -> {
+            try {
+                List<TrackPoint> points = app.store.points(trip.id(), 0);
+                String health = app.store.diagnosis(trip.id());
+                String detail = Geo.describeSampling(trip, points) + "\n\n"
+                        + (health.isEmpty() ? "这条行程没有保存运行诊断，只能查看采样时间。" : health);
+                runOnUiThread(() -> { if (current(request)) showDiagnosis(detail, false); });
+            } catch (SQLException ex) {
+                runOnUiThread(() -> { if (current(request)) message("无法读取诊断", "请重新打开这条行程。"); });
+            }
+        });
     }
 
     private String locationStatus(RecorderService.Live state) {
@@ -708,10 +755,55 @@ public final class MainActivity extends Activity {
         return pendingStartAt != 0 && age >= 0 && age < 12_000;
     }
 
+    private static boolean isActiveTrip(RecorderService.Live state, String id) {
+        return id != null && state.phase() == RecorderService.Phase.ACTIVE
+                && state.trip() != null && id.equals(state.trip().id())
+                && RecorderService.currentRecorder(id) != null;
+    }
+
+    private void updateStopConfirmation(RecorderService.Live state) {
+        if (stopConfirmation != null && !isActiveTrip(state, confirmingStopId)) {
+            stopConfirmation.dismiss();
+        }
+        if (pendingStopId == null) return;
+        if (RecorderService.currentRecorder(pendingStopId) == null) {
+            pendingStopId = null;
+        } else if (isActiveTrip(state, pendingStopId)) {
+            String id = pendingStopId;
+            pendingStopId = null;
+            showStopConfirmation(id);
+        }
+    }
+
     private void stopRecording() {
-        if (RecorderService.live.phase() != RecorderService.Phase.ACTIVE) return;
-        recordButton.setEnabled(false);
-        startService(new Intent(this, RecorderService.class).setAction(RecorderService.STOP));
+        RecorderService.Live state = RecorderService.live;
+        if (state.trip() != null) showStopConfirmation(state.trip().id());
+    }
+
+    private void showStopConfirmation(String id) {
+        if (!isActiveTrip(RecorderService.live, id) || isFinishing() || isDestroyed()) return;
+        if (stopConfirmation != null && stopConfirmation.isShowing()) return;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("结束并保存？")
+                .setMessage("确定结束本次行程并保存记录吗？")
+                .setNegativeButton("继续记录", null)
+                .setPositiveButton("确认结束", (ignored, which) -> {
+                    // A dialog left open during an interruption must not stop another trip.
+                    if (!isActiveTrip(RecorderService.live, id)) return;
+                    if (recordButton != null) recordButton.setEnabled(false);
+                    startService(RecorderService.stopIntent(this, id));
+                })
+                .create();
+        confirmingStopId = id;
+        stopConfirmation = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (stopConfirmation == dialog) {
+                stopConfirmation = null;
+                confirmingStopId = null;
+            }
+        });
+        dialog.show();
+        dialog.setCanceledOnTouchOutside(true);
     }
 
     private void renderHistory(int request) {
@@ -842,8 +934,9 @@ public final class MainActivity extends Activity {
 
     private void showTripActions(Trip trip) {
         new AlertDialog.Builder(this).setTitle(trip.displayName())
-                .setItems(new String[]{"重命名", "删除行程"}, (dialog, which) -> {
+                .setItems(new String[]{"重命名", "定位诊断", "删除行程"}, (dialog, which) -> {
                     if (which == 0) renameTrip(trip);
+                    else if (which == 1) showSavedDiagnosis(trip);
                     else confirmTripRemoval(trip);
                 })
                 .setNegativeButton("取消", null)
@@ -993,9 +1086,11 @@ public final class MainActivity extends Activity {
                 11.5f, Ui.SECONDARY, false));
         if (sampling.gaps() > 0) {
             ui.gap(card, 5);
-            card.addView(ui.text("采样间隔 ≥15秒 " + sampling.gaps() + " 段 · 合计 "
+            TextView gapInfo = ui.text("采样间隔 ≥15秒 " + sampling.gaps() + " 段 · 合计 "
                     + Formatting.elapsed(sampling.totalGapMs()) + " · 最长 "
-                    + Formatting.elapsed(sampling.longestMs()), 11.5f, Ui.DANGER, false));
+                    + Formatting.elapsed(sampling.longestMs()) + " · 查看诊断", 11.5f, Ui.DANGER, false);
+            gapInfo.setOnClickListener(v -> showSavedDiagnosis(trip));
+            card.addView(gapInfo);
         }
         return card;
     }

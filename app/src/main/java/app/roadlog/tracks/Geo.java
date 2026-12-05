@@ -115,6 +115,29 @@ final class Geo {
         return new SamplingSummary(gaps, longest, gapTime);
     }
 
+    static String describeSampling(Trip trip, List<TrackPoint> points) {
+        SamplingSummary summary = summarizeSampling(trip, points);
+        StringBuilder text = new StringBuilder("已保存 ").append(points.size()).append(" 点 · 用时 ")
+                .append(Formatting.elapsed(trip.elapsedMs())).append("\n采样间隔 ≥15秒 ")
+                .append(summary.gaps()).append(" 段 · 合计 ").append(Formatting.elapsed(summary.totalGapMs()));
+        long previous = 0;
+        int shown = 0;
+        for (int i = 0; i <= points.size(); i++) {
+            long end = i == points.size() ? trip.elapsedMs() : points.get(i).offsetMs();
+            if (end - previous >= GpsFilter.GAP_MS) {
+                text.append("\n").append(Formatting.clock(trip.startedAt() + previous)).append("–")
+                        .append(Formatting.clock(trip.startedAt() + end)).append(" · ")
+                        .append(Formatting.elapsed(end - previous));
+                if (++shown == 10 && summary.gaps() > shown) {
+                    text.append("\n其余 ").append(summary.gaps() - shown).append(" 段");
+                    break;
+                }
+            }
+            previous = end;
+        }
+        return text.toString();
+    }
+
     static Speed speedAt(List<TrackPoint> points, int index) {
         TrackPoint point = points.get(index);
         if (point.hasSpeed()) return new Speed(point.speedMps(), false);

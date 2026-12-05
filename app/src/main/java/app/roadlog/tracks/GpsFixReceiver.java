@@ -43,7 +43,7 @@ public final class GpsFixReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (!ACTION.equals(intent.getAction()) || intent.getData() == null) return;
         String tripId = intent.getData().getSchemeSpecificPart();
-        RecorderService recorder = RecorderService.currentRecorder(tripId);
+        RecorderService recorder = RecorderService.gpsRecorder(tripId);
         if (recorder == null) {
             if (tripId != null) cancel(context, tripId);
             return;
@@ -60,7 +60,9 @@ public final class GpsFixReceiver extends BroadcastReceiver {
             Location location = intent.getParcelableExtra(LocationManager.KEY_LOCATION_CHANGED);
             if (location != null) locations.add(location);
         }
-        if (locations.isEmpty()) return;
-        recorder.deliverGpsBroadcast(locations);
+        if (!locations.isEmpty()) recorder.deliverGpsBroadcast(locations);
+        if (Build.VERSION.SDK_INT >= 31 && intent.hasExtra(LocationManager.KEY_FLUSH_COMPLETE)) {
+            recorder.gpsFlushComplete(intent.getIntExtra(LocationManager.KEY_FLUSH_COMPLETE, -1));
+        }
     }
 }

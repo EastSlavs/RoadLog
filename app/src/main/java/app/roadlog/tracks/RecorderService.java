@@ -30,7 +30,9 @@ import android.util.Log;
 
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,6 +42,7 @@ import java.util.UUID;
 public final class RecorderService extends Service {
     private static final String START = "app.roadlog.tracks.START";
     static final String STOP = "app.roadlog.tracks.STOP";
+    static final String CONFIRM_STOP = "app.roadlog.tracks.CONFIRM_STOP";
     private static final String MODE = "mode";
     private static final String TRIP_ID = "trip_id";
     private static final String STARTED_AT = "started_at";
@@ -49,6 +52,9 @@ public final class RecorderService extends Service {
     private static final String LOG_TAG = "RoadLogLocation";
     private static final int NOTIFICATION = 41;
     private static final long HEARTBEAT_MS = 10_000;
+    private static final int FLUSH_RECOVERY = 1;
+    static final int FLUSH_FINISH = 2;
+    private static final long FINAL_FLUSH_TIMEOUT_MS = 2_000;
 
     enum Phase { IDLE, STARTING, ACTIVE, STOPPING }
 
@@ -83,12 +89,28 @@ public final class RecorderService extends Service {
                 && !recorder.stopRequested ? recorder : null;
     }
 
+    static RecorderService gpsRecorder(String tripId) {
+        RecorderService recorder = activeRecorder;
+        return recorder != null && tripId != null && tripId.equals(recorder.recordingId)
+                && !recorder.done && (!recorder.stopRequested || recorder.stopOffsetMs >= 0) ? recorder : null;
+    }
+
     static Intent startIntent(Context context, String mode) {
         return new Intent(context, RecorderService.class).setAction(START)
                 .putExtra(MODE, mode)
                 .putExtra(TRIP_ID, UUID.randomUUID().toString())
                 .putExtra(STARTED_AT, System.currentTimeMillis())
                 .putExtra(ELAPSED_NANOS, SystemClock.elapsedRealtimeNanos());
+    }
+
+    static Intent stopIntent(Context context, String id) {
+        return new Intent(context, RecorderService.class).setAction(STOP).putExtra(TRIP_ID, id);
+    }
+
+    static Intent stopConfirmationIntent(Context context, String id) {
+        return new Intent(context, MainActivity.class).setAction(CONFIRM_STOP)
+                .setData(android.net.Uri.fromParts("roadlog-confirm-stop", id, null))
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -101,6 +123,8 @@ public final class RecorderService extends Service {
     private final ConcurrentHashMap<LocationCapture.Source, LocationWatchdog> locationWatches =
             new ConcurrentHashMap<>();
     private final EnumMap<LocationCapture.Source, Long> processedOffsets = new EnumMap<>(LocationCapture.Source.class);
+    // Only the record worker accesses these measured intervals, in trip time.
+    private final TreeMap<Long, Long> samplingGaps = new TreeMap<>();
     private final ExecutionIntervals monitorIntervals = new ExecutionIntervals();
     private final ExecutionIntervals workerIntervals = new ExecutionIntervals();
     private final ExecutionIntervals controlIntervals = new ExecutionIntervals();
@@ -108,6 +132,14 @@ public final class RecorderService extends Service {
     private final AtomicBoolean controlQueued = new AtomicBoolean();
     private final AtomicBoolean workerProbeQueued = new AtomicBoolean();
     private final AtomicInteger gpsBroadcastFixes = new AtomicInteger();
+    private final AtomicInteger monitorChecks = new AtomicInteger();
+    private final AtomicInteger gpsFixesSeen = new AtomicInteger();
+    private final AtomicInteger coarseGpsFixes = new AtomicInteger();
+    private final RecordingEvidence evidence = new RecordingEvidence();
+    private int accuracyLimit;
+    private String previousDiagnosis = "";
+    private long lastDiagnosisAt;
+    private volatile long stopOffsetMs = -1;
     private HandlerThread thread;
     private HandlerThread controlThread;
     private HandlerThread monitorThread;
@@ -136,6 +168,7 @@ public final class RecorderService extends Service {
     private long lastNotificationMs;
     private volatile long lastGpsArrivalOffset = -1;
     private volatile int locationRetries;
+    private long gpsFixAtPreviousRetry = Long.MIN_VALUE;
     private volatile boolean monitorsReady;
     private int backgroundPoints;
     private int screenOffPoints;
@@ -180,7 +213,14 @@ public final class RecorderService extends Service {
         }
         String action = intent.getAction();
         if (STOP.equals(action)) {
+            String expectedId = intent.getStringExtra(TRIP_ID);
+            // A delayed action for a previous trip must never end a new trip.
+            if (expectedId != null && !expectedId.equals(recordingId)) {
+                if (!started) stopSelf(startId);
+                return START_NOT_STICKY;
+            }
             if (started && !stopRequested) {
+                stopOffsetMs = elapsed();
                 stopRequested = true;
                 // Consume the original start request. The newer stop command keeps this instance alive until saving ends.
                 stopSelfResult(recordingStartId);
@@ -188,7 +228,7 @@ public final class RecorderService extends Service {
                 live = new Live(Phase.STOPPING, old.trip(), old.lastPoint(), old.startedElapsedMs(), old.capture(),
                         old.satellites(), old.satellitesUsed(), old.enabledSources(), old.amapError(),
                         null, null, old.event(), old.background());
-                worker.post(() -> finishTrip(null, false));
+                drainAndFinish();
             } else if (!started) {
                 stopSelf(startId);
             }
@@ -215,7 +255,7 @@ public final class RecorderService extends Service {
                 return START_NOT_STICKY;
             }
             try {
-                Notification first = notification((replay ? "正在接续 " : "准备记录 ") + mode, "正在请求定位");
+                Notification first = notification((replay ? "正在接续 " : "准备记录 ") + mode, "正在请求定位", id);
                 if (Build.VERSION.SDK_INT >= 29) {
                     startForeground(NOTIFICATION, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
                 } else {
@@ -300,6 +340,7 @@ public final class RecorderService extends Service {
             }
 
             capture = new LocationCapture(mode);
+            accuracyLimit = LocationCapture.trackAccuracyLimit(mode);
             List<String> available = locationManager.getAllProviders();
             for (LocationCapture.Source source : LocationCapture.Source.values()) {
                 if (source.provider == null || !available.contains(source.provider)) continue;
@@ -322,6 +363,10 @@ public final class RecorderService extends Service {
             }
             resumed = previous != null;
             if (resumed) {
+                previousDiagnosis = store.diagnosis(previous.id());
+                if (previousDiagnosis.length() > 6000) {
+                    previousDiagnosis = previousDiagnosis.substring(previousDiagnosis.length() - 6000);
+                }
                 needsResumeGap = previous.pointCount() > 0;
                 List<TrackPoint> savedPoints = store.points(previous.id(), 0);
                 for (TrackPoint point : savedPoints) rememberRecordedOffset(point.offsetMs());
@@ -336,6 +381,7 @@ public final class RecorderService extends Service {
             monitorIntervals.mark(now, uptime);
             workerIntervals.mark(now, uptime);
             controlIntervals.mark(now, uptime);
+            evidence.wrote(evidenceMark());
             monitorsReady = true;
             publish();
             worker.postDelayed(heartbeat, HEARTBEAT_MS);
@@ -368,13 +414,13 @@ public final class RecorderService extends Service {
 
     private final GnssMeasurementsEvent.Callback fullTrackingCallback = new GnssMeasurementsEvent.Callback() {};
 
-    private LocationRequest systemRequest(LocationCapture.Source source) {
+    private LocationRequest systemRequest(LocationCapture.Source source, long maxDelayMs) {
         int quality = source == LocationCapture.Source.NETWORK
                 ? LocationRequest.QUALITY_BALANCED_POWER_ACCURACY : LocationRequest.QUALITY_HIGH_ACCURACY;
         return new LocationRequest.Builder(1_000)
                 .setMinUpdateIntervalMillis(GpsFilter.MIN_SAMPLE_INTERVAL_MS)
                 .setMinUpdateDistanceMeters(0)
-                .setMaxUpdateDelayMillis(0)
+                .setMaxUpdateDelayMillis(maxDelayMs)
                 .setQuality(quality)
                 .build();
     }
@@ -386,7 +432,7 @@ public final class RecorderService extends Service {
             PendingIntent delivery = GpsFixReceiver.pending(this, recordingId, PendingIntent.FLAG_UPDATE_CURRENT);
             if (Build.VERSION.SDK_INT >= 31) {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER,
-                        systemRequest(LocationCapture.Source.GPS), delivery);
+                        systemRequest(LocationCapture.Source.GPS, 8_000), delivery);
             } else {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, delivery);
             }
@@ -401,10 +447,40 @@ public final class RecorderService extends Service {
     }
 
     void deliverGpsBroadcast(List<Location> locations) {
-        if (done || stopRequested) return;
+        if (done || stopRequested && stopOffsetMs < 0) return;
         gpsBroadcastFixes.addAndGet(locations.size());
         // Do not hold a BroadcastReceiver PendingResult until SQLite/IPC completes.
         for (Location location : locations) enqueueReading(reading(LocationCapture.Source.GPS, location));
+    }
+
+    private boolean flushGps(int requestCode) {
+        PendingIntent delivery = gpsDelivery;
+        if (Build.VERSION.SDK_INT < 31 || delivery == null) return false;
+        try {
+            locationManager.requestFlush(LocationManager.GPS_PROVIDER, delivery, requestCode);
+            return true;
+        } catch (RuntimeException ex) {
+            Log.w(LOG_TAG, "GPS buffer could not be flushed", ex);
+            return false;
+        }
+    }
+
+    private void drainAndFinish() {
+        if (Build.VERSION.SDK_INT < 31 || gpsDelivery == null) {
+            worker.post(() -> finishTrip(null, false));
+            return;
+        }
+        // A blocked provider must never prevent a user-confirmed stop.
+        worker.postDelayed(() -> finishTrip(null, false), FINAL_FLUSH_TIMEOUT_MS);
+        control.post(() -> {
+            if (!done && !flushGps(FLUSH_FINISH)) gpsFlushComplete(FLUSH_FINISH);
+        });
+    }
+
+    void gpsFlushComplete(int code) {
+        if (code == FLUSH_FINISH && stopOffsetMs >= 0 && !done) {
+            worker.post(() -> finishTrip(null, false));
+        }
     }
 
     void onWakeCheck() {
@@ -443,7 +519,7 @@ public final class RecorderService extends Service {
         ProviderListener listener = new ProviderListener(source);
         try {
             if (Build.VERSION.SDK_INT >= 31) {
-                locationManager.requestLocationUpdates(source.provider, systemRequest(source), monitor::post, listener);
+                locationManager.requestLocationUpdates(source.provider, systemRequest(source, 0), monitor::post, listener);
             } else {
                 locationManager.requestLocationUpdates(source.provider, 1_000L, 0f, listener, monitor.getLooper());
             }
@@ -499,10 +575,12 @@ public final class RecorderService extends Service {
 
         watch.retried(now);
         locationRetries++;
-        // Refresh the system-owned delivery before replacing the listener, so the GNSS
-        // provider can remain requested even if its listener was cut off by the device.
+        // Give the existing system delivery a chance to return buffered fixes. If the
+        // next retry still sees the same fix, renew both subscriptions.
         if (source == LocationCapture.Source.GPS) {
-            requestGpsBroadcast();
+            long lastFix = watch.lastFixMs();
+            if (lastFix == gpsFixAtPreviousRetry || !flushGps(FLUSH_RECOVERY)) requestGpsBroadcast();
+            gpsFixAtPreviousRetry = lastFix;
             requestFullTracking();
             if (!gnssRegistered) observeSatellites();
         }
@@ -516,6 +594,7 @@ public final class RecorderService extends Service {
         @Override
         public void run() {
             if (done || stopRequested || !monitorsReady) return;
+            monitorChecks.incrementAndGet();
             long now = SystemClock.elapsedRealtime();
             long uptime = SystemClock.uptimeMillis();
             ExecutionIntervals.Gap gap = monitorIntervals.mark(now, uptime);
@@ -551,6 +630,7 @@ public final class RecorderService extends Service {
                     Log.w(LOG_TAG, "Provider check gap " + gap.totalMs() + "ms; CPU sleep " + gap.sleepMs() + "ms");
                 }
                 if (done || stopRequested) return;
+                if (gap.totalMs() >= GpsFilter.GAP_MS) flushGps(FLUSH_RECOVERY);
                 holdRecordingWakeLock();
                 try {
                     if (wakeups != null) wakeups.refresh();
@@ -586,7 +666,7 @@ public final class RecorderService extends Service {
         try {
             notifications.notify(NOTIFICATION, notification(current.mode() + status,
                     Formatting.elapsed(elapsed()) + "   ·   "
-                            + Formatting.kilometers(current.distanceM()) + " km"));
+                            + Formatting.kilometers(current.distanceM()) + " km", current.id()));
         } catch (RuntimeException ex) {
             Log.w(LOG_TAG, "Recording notification could not be refreshed", ex);
         }
@@ -632,12 +712,16 @@ public final class RecorderService extends Service {
     private final Runnable heartbeat = new Runnable() {
         @Override
         public void run() {
-            if (done || trip == null) return;
+            if (done || stopRequested || trip == null) return;
             try {
                 trip = store.checkpoint(trip, elapsed(), Trip.RECORDING);
             } catch (RuntimeException ex) {
                 finishTrip("记录中断，请检查手机可用存储空间", true);
                 return;
+            }
+            if (elapsed() - lastDiagnosisAt >= 30_000) {
+                store.saveDiagnosis(trip.id(), recordingDiagnosis());
+                lastDiagnosisAt = elapsed();
             }
             publish();
             worker.postDelayed(this, HEARTBEAT_MS);
@@ -650,12 +734,12 @@ public final class RecorderService extends Service {
     }
 
     private void enqueueReading(LocationCapture.Reading reading) {
-        if (done || stopRequested) return;
+        if (done || stopRequested && (stopOffsetMs < 0 || reading.fix().offsetMs() > stopOffsetMs)) return;
         lastCallbackAtMs = SystemClock.elapsedRealtime();
         LocationWatchdog watch = locationWatches.get(reading.source());
         if (watch != null && trackedReading(reading)) {
             long offset = reading.fix().offsetMs();
-            if (reading.source() == LocationCapture.Source.GPS) observeGpsArrival(offset);
+            if (reading.source() == LocationCapture.Source.GPS) observeGpsArrival(reading.fix());
             watch.observe(offset, elapsed());
         }
         RecordingWakeups assist = wakeups;
@@ -664,16 +748,19 @@ public final class RecorderService extends Service {
         worker.post(() -> receive(reading, background, screenOff));
     }
 
-    private void observeGpsArrival(long offset) {
+    private void observeGpsArrival(GpsFilter.Fix fix) {
         synchronized (gpsArrivalIntervals) {
+            long offset = fix.offsetMs();
             if (offset < 0 || offset <= lastGpsArrivalOffset || offset > elapsed() + 1_000) return;
             lastGpsArrivalOffset = offset;
+            gpsFixesSeen.incrementAndGet();
+            if (fix.accuracyM() > accuracyLimit) coarseGpsFixes.incrementAndGet();
             gpsArrivalIntervals.mark(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis());
         }
     }
 
     private void receive(LocationCapture.Reading reading, boolean background, boolean screenOff) {
-        if (done || trip == null) return;
+        if (done || trip == null || stopOffsetMs >= 0 && reading.fix().offsetMs() > stopOffsetMs) return;
         if (reading.source() == LocationCapture.Source.AMAP) amapError = null;
         LocationWatchdog watch = locationWatches.get(reading.source());
         long offset = reading.fix().offsetMs();
@@ -686,11 +773,17 @@ public final class RecorderService extends Service {
                 ? null : capture.accept(reading, elapsed());
         try {
             if (next != null) {
-                trip = store.addPoint(trip, needsResumeGap ? next.afterGap() : next);
+                trip = store.addPoint(trip, needsResumeGap ? next.afterGap() : next,
+                        reading.source() == LocationCapture.Source.GPS);
                 needsResumeGap = false;
                 rememberRecordedOffset(next.offsetMs());
+                evidence.wrote(evidenceMark());
                 if (background) backgroundPoints++;
                 if (screenOff) screenOffPoints++;
+            } else if (reading.source() == LocationCapture.Source.GPS && !reading.previewOnly()
+                    && insideSamplingGap(offset)
+                    && DelayedGps.usable(reading.fix(), accuracyLimit)) {
+                DelayedGpsStore.stage(store.getWritableDatabase(), trip.id(), reading.fix());
             }
             publish();
         } catch (RuntimeException ex) {
@@ -699,12 +792,20 @@ public final class RecorderService extends Service {
     }
 
     private void rememberRecordedOffset(long offsetMs) {
+        if (offsetMs - lastStoredOffsetMs >= GpsFilter.GAP_MS) {
+            samplingGaps.put(lastStoredOffsetMs, offsetMs);
+        }
         longestSampleIntervalMs = Math.max(longestSampleIntervalMs, offsetMs - lastStoredOffsetMs);
         lastStoredOffsetMs = offsetMs;
     }
 
+    private boolean insideSamplingGap(long offsetMs) {
+        Map.Entry<Long, Long> gap = samplingGaps.floorEntry(offsetMs);
+        return gap != null && gap.getValue() - offsetMs >= GpsFilter.MIN_SAMPLE_INTERVAL_MS;
+    }
+
     private LocationCapture.Reading reading(LocationCapture.Source source, Location location) {
-        long offset = (location.getElapsedRealtimeNanos() - startedElapsedNanos) / 1_000_000;
+        long offset = Math.floorDiv(location.getElapsedRealtimeNanos() - startedElapsedNanos, 1_000_000L);
         boolean hasSpeed = source != LocationCapture.Source.NETWORK && location.hasSpeed();
         return new LocationCapture.Reading(source, new GpsFilter.Fix(offset, location.getLatitude(), location.getLongitude(),
                 location.hasAccuracy() ? location.getAccuracy() : TrackPoint.UNKNOWN,
@@ -776,6 +877,21 @@ public final class RecorderService extends Service {
         return recorder == null ? "记录服务已退出" : recorder.describeHealth();
     }
 
+    private RecordingEvidence.Mark evidenceMark() {
+        return new RecordingEvidence.Mark(elapsed(), SystemClock.uptimeMillis(), monitorChecks.get(),
+                gpsFixesSeen.get(), coarseGpsFixes.get());
+    }
+
+    private String recordingDiagnosis() {
+        LocationCapture.Status status = capture.status();
+        String session = "RoadLog V1.12 · 诊断截至 " + Formatting.clock(trip.startedAt() + elapsed())
+                + "\nGPS " + status.gps() + " · 融合 " + status.fused() + " · 网络 " + status.network()
+                + " · 高德 " + status.amap() + "\n后台入轨 " + backgroundPoints + " · 熄屏 " + screenOffPoints
+                + "\n定位重新请求 " + locationRetries + " 次 · GPS 备用回调 " + gpsBroadcastFixes.get() + " 点"
+                + "\n" + describeHealth() + evidence.summary(trip.startedAt(), evidenceMark());
+        return previousDiagnosis.isEmpty() ? session : previousDiagnosis + "\n服务重建后\n" + session;
+    }
+
     private String describeHealth() {
         long now = SystemClock.elapsedRealtime();
         long uptime = SystemClock.uptimeMillis();
@@ -802,6 +918,7 @@ public final class RecorderService extends Service {
         if (done) return;
         done = true;
         stopRequested = true;
+        String health = trip == null ? "" : recordingDiagnosis();
         worker.removeCallbacks(heartbeat);
         monitor.removeCallbacksAndMessages(null);
         monitorThread.quitSafely();
@@ -814,7 +931,9 @@ public final class RecorderService extends Service {
         String savedNotice = null;
         if (trip != null) {
             try {
-                trip = store.checkpoint(trip, elapsed(), interrupted ? Trip.INTERRUPTED : Trip.COMPLETE);
+                long end = stopOffsetMs >= 0 ? stopOffsetMs : elapsed();
+                trip = store.finishRecording(trip, end, interrupted ? Trip.INTERRUPTED : Trip.COMPLETE,
+                        health);
                 if (!interrupted && notice == null && trip.pointCount() == 0) {
                     savedNotice = "已保存本次用时。尚未采到有效轨迹点。";
                 }
@@ -881,12 +1000,14 @@ public final class RecorderService extends Service {
         live = emptyState(Phase.IDLE, error, savedNotice, live.event() + 1);
     }
 
-    private Notification notification(String title, String detail) {
+    private Notification notification(String title, String detail, String id) {
         int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), pendingFlags);
-        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, RecorderService.class)
-                .setAction(STOP), pendingFlags);
+        // Launch the confirmation UI directly (including when the activity is not open).
+        // Its data URI is unique per trip, so an old notification is never retargeted.
+        PendingIntent stop = PendingIntent.getActivity(this, 1,
+                stopConfirmationIntent(this, id), pendingFlags);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_recording)
                 .setContentTitle(title)

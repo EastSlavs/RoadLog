@@ -3,6 +3,9 @@
 This is a standalone Android instrumentation program for a disposable API 35 emulator.
 It creates a mock GPS provider, forces screen-off/idle state, and deliberately blocks
 individual recorder threads. It is not included in the production APK.
+The check also delivers an out-of-order batch through the registered Android GPS
+PendingIntent. It verifies ordered persistence, deduplication, distance, the
+remaining unsampled interval and the diagnostic saved alongside the trip.
 
 1. Build the app and install it on an emulator (if the optional Amap dependency has
    ARM-only native libraries, remove the lib/ entries from the emulator-only APK,

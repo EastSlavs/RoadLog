@@ -5,6 +5,8 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import android.database.SQLException;
+import android.util.Log;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,7 +26,7 @@ final class RideStore extends SQLiteOpenHelper {
     };
 
     RideStore(Context context) {
-        super(context, "rides.sqlite", null, 2);
+        super(context, "rides.sqlite", null, 3);
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -39,34 +41,41 @@ final class RideStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE trips (id TEXT PRIMARY KEY NOT NULL, mode TEXT NOT NULL,"
                 + " started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL,"
                 + " distance_m REAL NOT NULL, point_count INTEGER NOT NULL, state INTEGER NOT NULL,"
-                + " custom_name TEXT NOT NULL DEFAULT '')");
+                + " custom_name TEXT NOT NULL DEFAULT '', diagnosis TEXT NOT NULL DEFAULT '')");
         db.execSQL("CREATE INDEX trip_dates ON trips(started_at DESC)");
         db.execSQL("CREATE TABLE points (trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,"
                 + " seq INTEGER NOT NULL, offset_ms INTEGER NOT NULL, latitude REAL NOT NULL,"
                 + " longitude REAL NOT NULL, speed_mps REAL NOT NULL, accuracy_m REAL NOT NULL,"
                 + " speed_accuracy_mps REAL NOT NULL, distance_m REAL NOT NULL, gap_before INTEGER NOT NULL,"
-                + " PRIMARY KEY(trip_id, seq)) WITHOUT ROWID");
+                + " gps_origin INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(trip_id, seq)) WITHOUT ROWID");
+        DelayedGpsStore.create(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion == 1 && newVersion == 2) {
+        if (oldVersion < 2) {
             db.execSQL("ALTER TABLE trips ADD COLUMN custom_name TEXT NOT NULL DEFAULT ''");
-            return;
         }
-        throw new IllegalStateException("Unsupported database upgrade");
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN diagnosis TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE points ADD COLUMN gps_origin INTEGER NOT NULL DEFAULT 0");
+            DelayedGpsStore.create(db);
+        }
     }
 
     Trip recoverAfterProcessExit() {
         SQLiteDatabase db = getWritableDatabase();
-        Trip active = null;
+        List<Trip> active = new ArrayList<>();
         try (Cursor cursor = db.query("trips", TRIP_COLUMNS, "state = ?",
-                new String[] {Integer.toString(Trip.RECORDING)}, null, null, "started_at DESC, id", "1")) {
-            if (cursor.moveToFirst()) active = readTrip(cursor);
+                new String[] {Integer.toString(Trip.RECORDING)}, null, null, "started_at DESC, id")) {
+            while (cursor.moveToNext()) active.add(readTrip(cursor));
         }
-        db.execSQL("UPDATE trips SET state = ?, ended_at = started_at + elapsed_ms"
-                + " WHERE state = ?", new Object[] {Trip.INTERRUPTED, Trip.RECORDING});
-        return active;
+        Trip latest = null;
+        for (Trip trip : active) {
+            Trip saved = finishRecording(trip, trip.elapsedMs(), Trip.INTERRUPTED, diagnosis(trip.id()));
+            if (latest == null) latest = saved;
+        }
+        return latest;
     }
 
     List<String> modes() {
@@ -106,11 +115,11 @@ final class RideStore extends SQLiteOpenHelper {
         return trip;
     }
 
-    Trip addPoint(Trip trip, TrackPoint point) {
+    Trip addPoint(Trip trip, TrackPoint point, boolean gps) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransactionNonExclusive();
         try {
-            insertPoint(db, trip.id(), trip.pointCount(), point);
+            insertPoint(db, trip.id(), trip.pointCount(), point, gps);
             Trip updated = trip.withPoint(point);
             updateSummary(db, updated);
             db.setTransactionSuccessful();
@@ -129,6 +138,43 @@ final class RideStore extends SQLiteOpenHelper {
             throw new IllegalStateException("Trip no longer exists");
         }
         return updated;
+    }
+
+    Trip finishRecording(Trip trip, long elapsedMs, int state, String diagnosis) {
+        SQLiteDatabase db = getWritableDatabase();
+        Trip saved;
+        db.beginTransactionNonExclusive();
+        try {
+            Trip merged = DelayedGpsStore.merge(db, trip);
+            saved = checkpoint(merged, elapsedMs, state);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        int added = saved.pointCount() - trip.pointCount();
+        if (!diagnosis.isEmpty() || added > 0) {
+            String suffix = added > 0 ? "\n按实测时间补收入轨 " + added + " 个 GPS 点" : "";
+            saveDiagnosis(trip.id(), diagnosis + suffix);
+        }
+        return saved;
+    }
+
+    void saveDiagnosis(String tripId, String text) {
+        ContentValues values = new ContentValues();
+        values.put("diagnosis", text);
+        try {
+            getWritableDatabase().update("trips", values, "id=?", new String[]{tripId});
+        } catch (SQLException ex) {
+            // Optional diagnostics must not interrupt position capture or undo a saved route.
+            Log.w("RoadLogLocation", "Could not persist recording diagnostics", ex);
+        }
+    }
+
+    String diagnosis(String tripId) {
+        try (Cursor cursor = getReadableDatabase().rawQuery("SELECT diagnosis FROM trips WHERE id=?",
+                new String[]{tripId})) {
+            return cursor.moveToFirst() ? cursor.getString(0) : "";
+        }
     }
 
     boolean renameTrip(String id, String customName) {
@@ -198,6 +244,10 @@ final class RideStore extends SQLiteOpenHelper {
     }
 
     static void insertPoint(SQLiteDatabase db, String id, int sequence, TrackPoint point) {
+        insertPoint(db, id, sequence, point, false);
+    }
+
+    static void insertPoint(SQLiteDatabase db, String id, int sequence, TrackPoint point, boolean gps) {
         ContentValues values = new ContentValues();
         values.put("trip_id", id);
         values.put("seq", sequence);
@@ -209,6 +259,7 @@ final class RideStore extends SQLiteOpenHelper {
         values.put("speed_accuracy_mps", point.speedAccuracyMps());
         values.put("distance_m", point.distanceM());
         values.put("gap_before", point.gapBefore() ? 1 : 0);
+        values.put("gps_origin", gps ? 1 : 0);
         db.insertOrThrow("points", null, values);
     }
 
