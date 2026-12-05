@@ -44,7 +44,7 @@ public final class BackgroundCheck extends Instrumentation {
             lm = app.getSystemService(LocationManager.class);
             getUiAutomation();
             String version = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName;
-            check("1.12".equals(version), "Version 1.12 installed");
+            check("1.13".equals(version), "Version 1.13 installed");
             shell("input keyevent 224");
             shell("wm dismiss-keyguard");
             lm.addTestProvider("gps", false, true, false, false, true, true, true,

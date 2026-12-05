@@ -1,14 +1,35 @@
 <resources>
-    <string name="app_name">行程轨迹 V1.12</string>
-    <color name="app_icon_background">#155943</color>
-    <style name="Theme.RoadLog" parent="android:style/Theme.Material.Light.NoActionBar">
+    <string name="app_name">行程轨迹 V1.13</string>
+    <color name="app_icon_background">#18191A</color>
+    <color name="roadlog_background">#18191A</color>
+    <color name="roadlog_surface">#242526</color>
+    <color name="roadlog_gold">#E9BB58</color>
+    <color name="roadlog_secondary">#B7B7B3</color>
+    <style name="Theme.RoadLog" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:colorAccent">#146B55</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#F3F6F1</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:colorAccent">@color/roadlog_gold</item>
+        <item name="android:colorPrimary">@color/roadlog_surface</item>
+        <item name="android:colorPrimaryDark">@color/roadlog_background</item>
+        <item name="android:colorBackground">@color/roadlog_background</item>
+        <item name="android:colorBackgroundFloating">@color/roadlog_surface</item>
+        <item name="android:colorControlNormal">@color/roadlog_secondary</item>
+        <item name="android:colorControlActivated">@color/roadlog_gold</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/roadlog_background</item>
+        <item name="android:navigationBarColor">@color/roadlog_surface</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#F3F6F1</item>
+        <item name="android:windowBackground">@color/roadlog_background</item>
+        <item name="android:windowSplashScreenBackground">@color/roadlog_background</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:alertDialogTheme">@style/Theme.RoadLog.Dialog</item>
+    </style>
+    <style name="Theme.RoadLog.Dialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">@color/roadlog_gold</item>
+        <item name="android:colorBackground">@color/roadlog_surface</item>
+        <item name="android:colorBackgroundFloating">@color/roadlog_surface</item>
+        <item name="android:colorControlNormal">@color/roadlog_secondary</item>
+        <item name="android:colorControlActivated">@color/roadlog_gold</item>
     </style>
 </resources>

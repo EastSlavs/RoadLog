@@ -20,11 +20,8 @@ final class TrackMapView extends View implements TripMap {
 
     private static final double MIN_ZOOM = 1;
     private static final double MAX_ZOOM = 19;
-    private static final int BASE = 0xFFE7EEE6;
-    private static final int GRID = 0xFFD6E2D5;
-    private static final int ROUTE = 0xFF087254;
-    private static final int GAP = 0xFF697C70;
-    private static final int END = 0xFFF99544;
+    private static final int BASE = 0xFFEAE9E2;
+    private static final int GRID = 0xFFDADBD4;
 
     private final TileStore tiles;
     private final List<TrackPoint> points = new ArrayList<>();
@@ -354,15 +351,15 @@ final class TrackMapView extends View implements TripMap {
             float radius = (float) (preview.fix().accuracyM() * size / metersPerWorld);
             if (radius > dp(8)) {
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0x34F99544);
+                paint.setColor(Ui.PREVIEW_FILL);
                 canvas.drawCircle(sx, sy, radius, paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1));
-                paint.setColor(0xAAF99544);
+                paint.setColor(Ui.PREVIEW_STROKE);
                 canvas.drawCircle(sx, sy, radius, paint);
             }
         }
-        marker(canvas, sx, sy, dp(6), END);
+        marker(canvas, sx, sy, dp(6), Ui.PREVIEW_POSITION);
     }
 
     private void drawRoute(Canvas canvas) {
@@ -391,24 +388,24 @@ final class TrackMapView extends View implements TripMap {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
-        paint.setStrokeWidth(dp(7));
-        paint.setColor(Color.WHITE);
+        paint.setStrokeWidth(dp(7.5f));
+        paint.setColor(Ui.ROUTE_OUTLINE);
         canvas.drawPath(routePath, paint);
-        paint.setStrokeWidth(dp(4));
-        paint.setColor(ROUTE);
+        paint.setStrokeWidth(dp(4.5f));
+        paint.setColor(Ui.ROUTE_COLOR);
         canvas.drawPath(routePath, paint);
         paint.setStrokeWidth(dp(3));
-        paint.setColor(GAP);
+        paint.setColor(Ui.ROUTE_GAP);
         paint.setPathEffect(dashes);
         canvas.drawPath(gapPath, paint);
         paint.setPathEffect(null);
-        marker(canvas, screenX(first.x(), shift, scale), screenY(first.y(), scale), dp(5.5f), ROUTE);
-        if (projected.size() > 1) marker(canvas, lastX, lastY, dp(6), live ? ROUTE : END);
+        marker(canvas, screenX(first.x(), shift, scale), screenY(first.y(), scale), dp(5.5f), Ui.ROUTE_START);
+        if (projected.size() > 1) marker(canvas, lastX, lastY, dp(6), live ? Ui.ROUTE_COLOR : Ui.ROUTE_END);
         if (selected != null) {
             RouteHit.Position a = projected.get(selected.from());
             RouteHit.Position b = projected.get(selected.to());
             marker(canvas, screenX(interpolate(a.x(), b.x(), selected.fraction()), shift, scale),
-                    screenY(interpolate(a.y(), b.y(), selected.fraction()), scale), dp(8), 0xFF142E27);
+                    screenY(interpolate(a.y(), b.y(), selected.fraction()), scale), dp(8), Ui.MAP_INK);
         }
     }
 
@@ -416,6 +413,10 @@ final class TrackMapView extends View implements TripMap {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(Color.WHITE);
         canvas.drawCircle(x, y, radius + dp(2), paint);
+        if (color == Ui.ROUTE_COLOR) {
+            paint.setColor(Ui.ROUTE_OUTLINE);
+            canvas.drawCircle(x, y, radius + dp(1), paint);
+        }
         paint.setColor(color);
         canvas.drawCircle(x, y, radius, paint);
     }
@@ -426,10 +427,10 @@ final class TrackMapView extends View implements TripMap {
         paint.setTextAlign(Paint.Align.CENTER);
         float w = paint.measureText(message);
         float cx = getWidth() / 2f;
-        paint.setColor(0xF5FFFFFF);
+        paint.setColor(Ui.MAP_SURFACE);
         bounds.set(cx - w / 2 - dp(12), y - dp(15), cx + w / 2 + dp(12), y + dp(13));
-        canvas.drawRoundRect(bounds, dp(11), dp(11), paint);
-        paint.setColor(0xFF40584A);
+        canvas.drawRoundRect(bounds, dp(7), dp(7), paint);
+        paint.setColor(Ui.MAP_INK);
         canvas.drawText(message, cx, y + dp(4), paint);
     }
 

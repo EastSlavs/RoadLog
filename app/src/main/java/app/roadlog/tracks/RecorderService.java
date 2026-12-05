@@ -884,7 +884,7 @@ public final class RecorderService extends Service {
 
     private String recordingDiagnosis() {
         LocationCapture.Status status = capture.status();
-        String session = "RoadLog V1.12 · 诊断截至 " + Formatting.clock(trip.startedAt() + elapsed())
+        String session = "RoadLog V1.13 · 诊断截至 " + Formatting.clock(trip.startedAt() + elapsed())
                 + "\nGPS " + status.gps() + " · 融合 " + status.fused() + " · 网络 " + status.network()
                 + " · 高德 " + status.amap() + "\n后台入轨 " + backgroundPoints + " · 熄屏 " + screenOffPoints
                 + "\n定位重新请求 " + locationRetries + " 次 · GPS 备用回调 " + gpsBroadcastFixes.get() + " 点"

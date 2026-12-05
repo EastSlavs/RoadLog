@@ -42,24 +42,24 @@ final class BackupScreen {
 
     View page() {
         LinearLayout page = ui.column();
-        ui.padding(page, 18, 12, 18, 22);
-        page.addView(ui.title("备份与恢复", 28));
+        ui.padding(page, 16, 12, 16, 22);
+        page.addView(ui.title("备份与恢复", 24));
         ui.gap(page, 12);
 
         LinearLayout phone = ui.card(14);
         phone.addView(section(Ui.Icon.PHONE, "手机文件", "导出文件可在重装或换手机后恢复"));
         ui.gap(phone, 12);
         LinearLayout actions = ui.row();
-        actions.addView(ui.button("导出备份", Ui.Icon.OUT, Ui.ACCENT, Ui.WHITE, this::chooseExportFile),
+        actions.addView(ui.button("导出备份", Ui.Icon.OUT, Ui.ACCENT, Ui.ON_ACCENT, this::chooseExportFile),
                 new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
         ui.space(actions, 8);
-        actions.addView(ui.button("导入备份", Ui.Icon.IN, Ui.MINT, Ui.ACCENT, this::chooseImportFile),
+        actions.addView(ui.button("导入备份", Ui.Icon.IN, Ui.SOFT, Ui.ACCENT, this::chooseImportFile),
                 new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
         phone.addView(actions);
         page.addView(phone);
 
         ui.gap(page, 22);
-        page.addView(ui.title("局域网服务器", 19));
+        page.addView(ui.title("局域网服务器", 17));
         ui.gap(page, 5);
         page.addView(ui.text("备份和恢复时，手机需能访问你的服务器。", 13, Ui.SECONDARY, false));
         ui.gap(page, 11);
@@ -73,7 +73,7 @@ final class BackupScreen {
 
     private LinearLayout section(Ui.Icon icon, String title, String subtitle) {
         LinearLayout row = ui.row();
-        row.addView(ui.badge(icon, Ui.SOFT, Ui.ACCENT, 42, 22));
+        row.addView(ui.badge(icon, Ui.GOLD_TINT, Ui.ACCENT, 42, 22));
         ui.space(row, 10);
         LinearLayout texts = ui.column();
         texts.addView(ui.title(title, 17));
@@ -96,10 +96,10 @@ final class BackupScreen {
         if (profile != null) {
             ui.gap(server, 10);
             LinearLayout actions = ui.row();
-            actions.addView(ui.button("备份到服务器", Ui.Icon.OUT, Ui.ACCENT, Ui.WHITE, () -> upload(profile)),
+            actions.addView(ui.button("备份到服务器", Ui.Icon.OUT, Ui.ACCENT, Ui.ON_ACCENT, () -> upload(profile)),
                     new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
             ui.space(actions, 8);
-            actions.addView(ui.button("从服务器恢复", Ui.Icon.IN, Ui.MINT, Ui.ACCENT, () -> list(profile)),
+            actions.addView(ui.button("从服务器恢复", Ui.Icon.IN, Ui.SOFT, Ui.ACCENT, () -> list(profile)),
                     new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
             server.addView(actions);
         }
@@ -183,7 +183,9 @@ final class BackupScreen {
         input.setTextSize(15);
         input.setText(value);
         input.setHint(hint);
+        ui.styleInput(input);
         if (input.length() > 0) input.setSelection(input.length());
+        ui.gap(parent, 5);
         parent.addView(input, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         return input;
     }

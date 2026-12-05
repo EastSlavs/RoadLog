@@ -121,6 +121,8 @@ final class RecordingSettings {
 
     private void section(String title, String detail, String action, Runnable open) {
         ui.gap(content, 12);
+        ui.divider(content);
+        ui.gap(content, 12);
         content.addView(ui.title(title, 15));
         ui.gap(content, 4);
         content.addView(ui.text(detail, 13, Ui.SECONDARY, false));

@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <path android:fillColor="@color/roadlog_gold"
+        android:pathData="M5,12 H32 C45,12 55,16 55,23 C55,29 45,34 34,37 L56,52 H39 L20,35 C32,30 41,26 41,22 C41,17 22,14 5,12 Z" />
+    <path android:fillColor="@color/roadlog_gold"
+        android:pathData="M18,36 C10,41 6,47 4,52 H19 C20,46 22,42 26,41 Z" />
+</vector>

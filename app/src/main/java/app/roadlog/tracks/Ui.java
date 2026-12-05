@@ -10,31 +10,53 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.style.RelativeSizeSpan;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 final class Ui {
-    static final int BACKGROUND = 0xFFF3F6F1;
-    static final int SURFACE = Color.WHITE;
-    static final int INK = 0xFF172B24;
-    static final int SECONDARY = 0xFF52665D;
-    static final int ACCENT = 0xFF11674F;
-    static final int DARK = 0xFF143C32;
-    static final int BORDER = 0xFFE0E8E0;
-    static final int SOFT = 0xFFEDF4EE;
-    static final int MINT = 0xFFDBF2E4;
-    static final int DANGER = 0xFF953C2D;
-    static final int WHITE = Color.WHITE;
+    static final int BACKGROUND = 0xFF18191A;
+    static final int SURFACE = 0xFF242526;
+    static final int INK = 0xFFF2EFE8;
+    static final int SECONDARY = 0xFFB7B7B3;
+    static final int ACCENT = 0xFFE9BB58;
+    static final int ON_ACCENT = 0xFF20190E;
+    static final int BORDER = 0xFF393A3B;
+    static final int SOFT = 0xFF303132;
+    static final int GOLD_TINT = 0xFF353024;
+    static final int DANGER = 0xFF762E32;
+    static final int DANGER_TEXT = 0xFFF3A6A4;
+
+    // The street maps retain their light basemap; overlays and route colors are
+    // deliberately independent of the dark activity/dialog palette.
+    static final int MAP_SURFACE = 0xFFF5F3ED;
+    static final int MAP_INK = 0xFF242523;
+    static final int MAP_BORDER = 0xFFCDCDC6;
+    static final int ROUTE_COLOR = 0xFFF8CA49;
+    static final int ROUTE_OUTLINE = 0xFF27241D;
+    static final int ROUTE_GAP = 0xFF6F7270;
+    static final int ROUTE_START = 0xFF2B8A5D;
+    static final int ROUTE_END = 0xFFC44242;
+    static final int PREVIEW_POSITION = 0xFFDA8238;
+    static final int PREVIEW_FILL = 0x34DA8238;
+    static final int PREVIEW_STROKE = 0xB8DA8238;
+    static final int RADIUS = 9;
     static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT;
     static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
 
     enum Icon {
-        ROUTE, CLOCK, BACKUP, WALK, BIKE, CAR, METRO, BUS, PLUS, MINUS, TARGET,
-        NEXT, BACK, PLAY, STOP, IN, OUT, PHONE, SERVER, DOT, MAP, CHECK
+        ROAD, ROUTE, CLOCK, LIST, BACKUP, WALK, BIKE, CAR, METRO, BUS, PLUS, MINUS, TARGET,
+        NEXT, BACK, PLAY, STOP, IN, OUT, PHONE, SERVER, DOT, MAP, CHECK, PIN, SPEED, SETTINGS
     }
 
     final Context context;
@@ -64,11 +86,28 @@ final class Ui {
     }
 
     TextView number(CharSequence value, float size, int color) {
-        TextView view = text(value, size, color, true);
-        view.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        TextView view = text("", size, color, true);
+        view.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        view.setFontFeatureSettings("tnum");
         view.setMaxLines(1);
-        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        view.setEllipsize(TextUtils.TruncateAt.END);
+        view.setAutoSizeTextTypeUniformWithConfiguration(Math.max(12, Math.round(size * 0.72f)),
+                Math.round(size), 1, TypedValue.COMPLEX_UNIT_SP);
+        setNumber(view, value);
         return view;
+    }
+
+    // Keep the value and its unit in the same accessible text node.
+    static void setNumber(TextView view, CharSequence value) {
+        if (TextUtils.equals(view.getText(), value)) return;
+        int unit = value.toString().indexOf(" km");
+        if (unit < 0) {
+            view.setText(value);
+            return;
+        }
+        SpannableString text = new SpannableString(value);
+        text.setSpan(new RelativeSizeSpan(0.68f), unit, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        view.setText(text);
     }
 
     LinearLayout column() {
@@ -104,6 +143,17 @@ final class Ui {
         row.addView(new View(context), new LinearLayout.LayoutParams(dp(width), 1));
     }
 
+    void divider(LinearLayout layout) {
+        divider(layout, BORDER);
+    }
+
+    void divider(LinearLayout layout, int color) {
+        View divider = new View(context);
+        divider.setBackgroundColor(color);
+        boolean row = layout.getOrientation() == LinearLayout.HORIZONTAL;
+        layout.addView(divider, new LinearLayout.LayoutParams(row ? dp(1) : MATCH, row ? MATCH : dp(1)));
+    }
+
     GradientDrawable shape(int color, float radius, int border) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(color);
@@ -112,21 +162,24 @@ final class Ui {
         return background;
     }
 
-    GradientDrawable gradient(int from, int to, int radius) {
-        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {from, to});
-        drawable.setCornerRadius(dp(radius));
+    GradientDrawable windowBackground() {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        drawable.setColors(new int[]{0xFF322B1C, BACKGROUND});
+        drawable.setGradientCenter(0.02f, 0f);
+        drawable.setGradientRadius(dp(124));
         return drawable;
     }
 
     Drawable ripple(int fill, int radius, int outline) {
-        return new RippleDrawable(ColorStateList.valueOf(0x2614674F), shape(fill, radius, outline),
-                shape(WHITE, radius, 0));
+        int pressed = Color.luminance(fill) > 0.5f ? 0x20000000 : 0x1FFFFFFF;
+        return new RippleDrawable(ColorStateList.valueOf(pressed), shape(fill, radius, outline),
+                shape(Color.WHITE, radius, 0));
     }
 
     LinearLayout card(int margin) {
         LinearLayout card = column();
-        card.setBackground(shape(SURFACE, 19, BORDER));
+        card.setBackground(shape(SURFACE, RADIUS, BORDER));
         padding(card, margin, margin, margin, margin);
         return card;
     }
@@ -137,7 +190,7 @@ final class Ui {
 
     FrameLayout iconButton(Icon icon, String label, int background, int color, Runnable action) {
         FrameLayout view = new FrameLayout(context);
-        view.setBackground(ripple(background, 13, 0));
+        view.setBackground(ripple(background, RADIUS, 0));
         view.setContentDescription(label);
         view.setFocusable(true);
         view.addView(symbol(icon, color), new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
@@ -146,17 +199,21 @@ final class Ui {
     }
 
     LinearLayout button(String label, Icon icon, int background, int color, Runnable action) {
+        return button(label, icon, background, color, 15, action);
+    }
+
+    LinearLayout button(String label, Icon icon, int background, int color, float size, Runnable action) {
         LinearLayout button = row();
         button.setGravity(Gravity.CENTER);
         padding(button, 10, 6, 10, 6);
         button.setMinimumHeight(dp(48));
-        button.setBackground(ripple(background, 15, 0));
+        button.setBackground(ripple(background, RADIUS, background == SOFT ? BORDER : 0));
         button.setFocusable(true);
         if (icon != null) {
             button.addView(symbol(icon, color), new LinearLayout.LayoutParams(dp(19), dp(19)));
             space(button, 6);
         }
-        TextView title = text(label, 15, color, true);
+        TextView title = text(label, size, color, true);
         title.setGravity(Gravity.CENTER);
         button.addView(title, new LinearLayout.LayoutParams(WRAP, WRAP));
         if (action != null) button.setOnClickListener(v -> action.run());
@@ -167,11 +224,23 @@ final class Ui {
     LinearLayout badge(Icon icon, int background, int color, int box, int size) {
         LinearLayout badge = row();
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(shape(background, 12, 0));
+        badge.setBackground(shape(background, RADIUS, 0));
         badge.setMinimumWidth(dp(box));
         badge.setMinimumHeight(dp(box));
         badge.addView(symbol(icon, color), new LinearLayout.LayoutParams(dp(size), dp(size)));
         return badge;
+    }
+
+    void styleInput(EditText input) {
+        StateListDrawable border = new StateListDrawable();
+        border.addState(new int[]{android.R.attr.state_focused}, shape(BACKGROUND, RADIUS, ACCENT));
+        border.addState(new int[0], shape(BACKGROUND, RADIUS, BORDER));
+        input.setBackground(border);
+        input.setBackgroundTintList(null);
+        input.setTextColor(INK);
+        input.setHintTextColor(SECONDARY);
+        input.setMinimumHeight(dp(46));
+        padding(input, 12, 10, 12, 10);
     }
 
     static Icon modeIcon(String mode) {
@@ -208,6 +277,13 @@ final class Ui {
             canvas.scale(getWidth() / 24f, getHeight() / 24f);
             paint.setStyle(Paint.Style.STROKE);
             switch (icon) {
+                case ROAD:
+                    line(canvas, 2.5f, 21, 8.5f, 3);
+                    line(canvas, 21.5f, 21, 15.5f, 3);
+                    line(canvas, 12, 3, 12, 6.5f);
+                    line(canvas, 12, 10, 12, 13.5f);
+                    line(canvas, 12, 17.5f, 12, 21);
+                    break;
                 case ROUTE:
                     line(canvas, 5, 18, 10, 8, 15, 13, 20, 5);
                     dot(canvas, 5, 18, 2.4f);
@@ -217,10 +293,22 @@ final class Ui {
                     circle(canvas, 12, 12, 8.7f);
                     line(canvas, 12, 6.7f, 12, 12, 16, 14);
                     break;
+                case LIST:
+                    for (int y = 5; y <= 19; y += 7) {
+                        dot(canvas, 4, y, 1);
+                        line(canvas, 8.5f, y, 21, y);
+                    }
+                    break;
                 case BACKUP:
-                    box(canvas, 5.4f, 8, 18.6f, 20, 2);
-                    box(canvas, 3.7f, 4, 20.3f, 8, 1.3f);
-                    line(canvas, 9, 12.3f, 15, 12.3f);
+                    path.reset();
+                    path.moveTo(6.5f, 18.5f);
+                    path.cubicTo(0.5f, 18.5f, 0.8f, 10.3f, 6.5f, 10.1f);
+                    path.cubicTo(6.7f, 3.2f, 16.3f, 2.5f, 18, 10.1f);
+                    path.cubicTo(24.2f, 10.5f, 24.2f, 18.5f, 18, 18.5f);
+                    path.lineTo(6.5f, 18.5f);
+                    canvas.drawPath(path, paint);
+                    line(canvas, 12, 21, 12, 12, 8.5f, 15.5f);
+                    line(canvas, 12, 12, 15.5f, 15.5f);
                     break;
                 case WALK:
                     circle(canvas, 13.2f, 4.4f, 2);
@@ -311,6 +399,33 @@ final class Ui {
                     break;
                 case CHECK:
                     line(canvas, 5, 12.4f, 9.1f, 16.5f, 19, 6.5f);
+                    break;
+                case PIN:
+                    path.reset();
+                    path.moveTo(12, 22);
+                    path.cubicTo(9.5f, 18.5f, 5, 13.5f, 5, 9);
+                    path.cubicTo(5, 0.2f, 19, 0.2f, 19, 9);
+                    path.cubicTo(19, 13.5f, 14.5f, 18.5f, 12, 22);
+                    canvas.drawPath(path, paint);
+                    circle(canvas, 12, 9, 2.3f);
+                    break;
+                case SPEED:
+                    canvas.drawArc(3, 3, 21, 21, 145, 250, false, paint);
+                    line(canvas, 12, 12, 16.8f, 7.5f);
+                    dot(canvas, 12, 12, 1.5f);
+                    line(canvas, 6.1f, 12, 4, 12);
+                    line(canvas, 12, 4, 12, 6);
+                    line(canvas, 18, 12, 20, 12);
+                    break;
+                case SETTINGS:
+                    circle(canvas, 12, 12, 7);
+                    circle(canvas, 12, 12, 2.7f);
+                    for (int angle = 0; angle < 360; angle += 45) {
+                        canvas.save();
+                        canvas.rotate(angle, 12, 12);
+                        line(canvas, 10.5f, 5, 10.5f, 2.5f, 13.5f, 2.5f, 13.5f, 5);
+                        canvas.restore();
+                    }
                     break;
             }
             canvas.restore();

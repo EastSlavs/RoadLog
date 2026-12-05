@@ -39,8 +39,8 @@ public final class StopConfirmationCheck extends Instrumentation {
         try {
             app = (RoadLogApp) getTargetContext().getApplicationContext();
             manager = app.getSystemService(LocationManager.class);
-            check("1.12".equals(app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName),
-                    "version 1.12 installed");
+            check("1.13".equals(app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName),
+                    "version 1.13 installed");
 
             manager.addTestProvider("gps", false, true, false, false, true, true, true,
                     Criteria.POWER_HIGH, Criteria.ACCURACY_FINE);

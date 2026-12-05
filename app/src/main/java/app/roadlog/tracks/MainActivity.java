@@ -32,8 +32,10 @@ import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -43,9 +45,8 @@ import java.util.function.BooleanSupplier;
 public final class MainActivity extends Activity {
     private static final int LOCATION_PERMISSION = 20;
     private static final int NOTIFICATION_PERMISSION = 21;
-    private static final int LIVE_LIGHT = 0xFFB9D9CE;
-    private static final int LIVE_SIGNAL = 0xFFB7F4D2;
-    private static final int LIVE_WAIT = 0xFFFFD18E;
+    private static final int LIVE_SIGNAL = 0xFFC9D9C6;
+    private static final int LIVE_WAIT = Ui.ACCENT;
     private static final String MODE_PREF = "selected_mode";
 
     private enum Tab { RECORD, HISTORY, BACKUP }
@@ -139,19 +140,21 @@ public final class MainActivity extends Activity {
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
         }
-        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        window.getDecorView().setSystemUiVisibility(0);
+        if (Build.VERSION.SDK_INT >= 30 && window.getInsetsController() != null) {
+            window.getInsetsController().setSystemBarsAppearance(0,
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        }
 
         LinearLayout root = ui.column();
-        root.setBackgroundColor(Ui.BACKGROUND);
+        root.setBackground(ui.windowBackground());
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
         nav = ui.row();
         nav.setBackgroundColor(Ui.SURFACE);
-        ui.padding(nav, 12, 4, 12, 5);
-        View divider = new View(this);
-        divider.setBackgroundColor(Ui.BORDER);
-        root.addView(divider, new LinearLayout.LayoutParams(Ui.MATCH, ui.dp(1)));
+        ui.padding(nav, 8, 3, 8, 3);
+        ui.divider(root);
         root.addView(nav, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
 
         if (Build.VERSION.SDK_INT >= 30) {
@@ -270,8 +273,8 @@ public final class MainActivity extends Activity {
         releaseMap();
         content.removeAllViews();
         nav.removeAllViews();
-        tabButton(Tab.RECORD, Ui.Icon.ROUTE, "记录");
-        tabButton(Tab.HISTORY, Ui.Icon.CLOCK, "历史");
+        tabButton(Tab.RECORD, Ui.Icon.ROAD, "记录");
+        tabButton(Tab.HISTORY, Ui.Icon.LIST, "历史");
         tabButton(Tab.BACKUP, Ui.Icon.BACKUP, "备份");
         if (tab == Tab.RECORD) renderRecord();
         else if (tab == Tab.BACKUP) content.addView(backup.page(), fill());
@@ -286,7 +289,7 @@ public final class MainActivity extends Activity {
         item.setMinimumHeight(ui.dp(56));
         item.setSelected(selected);
         item.setFocusable(true);
-        item.setBackground(ui.ripple(selected ? Ui.SOFT : Ui.WHITE, 15, 0));
+        item.setBackground(ui.ripple(Color.TRANSPARENT, Ui.RADIUS, 0));
         int color = selected ? Ui.ACCENT : Ui.SECONDARY;
         item.addView(ui.symbol(icon, color), new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
         ui.gap(item, 4);
@@ -308,30 +311,31 @@ public final class MainActivity extends Activity {
         liveMapLoading = false;
 
         LinearLayout page = ui.column();
-        ui.padding(page, 18, 10, 18, 10);
+        ui.padding(page, 16, 10, 16, 10);
         LinearLayout header = ui.row();
-        header.addView(ui.badge(Ui.Icon.ROUTE, Ui.ACCENT, Ui.WHITE, 43, 23));
-        ui.space(header, 11);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.ic_roadlog_mark);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(mark, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+        ui.space(header, 10);
         LinearLayout heading = ui.column();
-        heading.addView(ui.title("行程轨迹", 26));
-        ui.gap(heading, 3);
-        heading.addView(ui.text(activeLayout ? "行程数据保存在手机上" : "V1.12 · 无需设置目的地",
-                12.5f, Ui.SECONDARY, false));
+        heading.addView(ui.title("行程轨迹", 23));
+        ui.gap(heading, 2);
+        heading.addView(ui.text("RoadLog · V1.13", 12.5f, Ui.SECONDARY, false));
         header.addView(heading, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-        header.addView(ui.button("设置", null, Ui.MINT, Ui.ACCENT, this::showSettings));
+        header.addView(ui.button("设置", Ui.Icon.SETTINGS, Color.TRANSPARENT, Ui.SECONDARY, 14, this::showSettings));
         page.addView(header);
-        ui.gap(page, 14);
+        ui.gap(page, 12);
 
         LinearLayout stack = ui.column();
         stack.addView(recordPanel());
-        ui.gap(stack, 14);
+        ui.gap(stack, activeLayout ? 9 : 15);
         if (activeLayout) {
             liveMap = createMap(true);
-            int height = Math.max(216, Math.min(440, getResources().getConfiguration().screenHeightDp - 390));
-            stack.addView(mapFrame(liveMap, true), new LinearLayout.LayoutParams(Ui.MATCH, ui.dp(height)));
+            stack.addView(mapFrame(liveMap, true), new LinearLayout.LayoutParams(Ui.MATCH, ui.dp(248), 1));
         } else {
             LinearLayout modeHeading = ui.row();
-            modeHeading.addView(ui.title("出行方式", 19),
+            modeHeading.addView(ui.title("出行方式", 17),
                     new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
             modeHint = ui.text("长按自定义方式可删除", 12, Ui.SECONDARY, false);
             modeHeading.addView(modeHint);
@@ -345,54 +349,83 @@ public final class MainActivity extends Activity {
                 stack.addView(lastTripCard(lastTrip));
             }
         }
-        page.addView(ui.scroll(stack), new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
-        ui.gap(page, 9);
+        ScrollView scroll = ui.scroll(stack);
+        scroll.setFillViewport(activeLayout);
+        page.addView(scroll, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
+        ui.gap(page, 10);
         recordButton = ui.button(activeLayout ? "结束并保存" : "开始记录",
-                activeLayout ? Ui.Icon.STOP : Ui.Icon.PLAY, activeLayout ? Ui.DANGER : Ui.ACCENT, Ui.WHITE,
+                null, activeLayout ? Ui.DANGER : Ui.ACCENT, activeLayout ? Ui.INK : Ui.ON_ACCENT, 18,
                 activeLayout ? this::stopRecording : this::prepareStart);
-        recordButton.setMinimumHeight(ui.dp(54));
+        recordButton.setMinimumHeight(ui.dp(56));
         page.addView(recordButton, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         content.addView(page, fill());
         if (activeLayout) updateRecord(state);
     }
 
     private LinearLayout recordPanel() {
-        LinearLayout panel = ui.column();
-        panel.setBackground(ui.gradient(0xFF185044, 0xFF14312C, 21));
-        ui.padding(panel, 17, 15, 17, 14);
-        LinearLayout titleRow = ui.row();
-        liveTitle = ui.text(activeLayout ? "正在准备记录" : "本次出行", 16, Ui.WHITE, true);
-        titleRow.addView(liveTitle, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-        liveSpeed = ui.text("", 12, LIVE_SIGNAL, true);
-        titleRow.addView(liveSpeed);
-        panel.addView(titleRow);
-        ui.gap(panel, 13);
-        LinearLayout quantities = ui.row();
-        liveTime = ui.number("00:00:00", 34, Ui.WHITE);
-        liveDistance = ui.number("0.00 km", 34, Ui.WHITE);
-        quantities.addView(metric("总用时", liveTime, LIVE_LIGHT), new LinearLayout.LayoutParams(0, Ui.WRAP, 1.1f));
-        quantities.addView(metric("总距离", liveDistance, LIVE_LIGHT), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-        panel.addView(quantities);
-        if (activeLayout) {
-            ui.gap(panel, 9);
-            liveStatus = ui.text("正在启动定位…", 12, LIVE_WAIT, false);
-            panel.addView(liveStatus);
-            ui.gap(panel, 5);
-            liveDiagnostics = ui.text("", 11.5f, LIVE_LIGHT, false);
-            liveDiagnostics.setOnClickListener(v -> showRecordingDiagnostics());
-            panel.addView(liveDiagnostics);
-        } else {
+        LinearLayout panel = ui.card(activeLayout ? 13 : 17);
+        int valueColor = activeLayout ? Ui.ACCENT : Ui.INK;
+        float valueSize = activeLayout ? 29 : 39;
+        liveTime = ui.number("00:00:00", valueSize, valueColor);
+        liveDistance = ui.number("0.00 km", valueSize, valueColor);
+        if (!activeLayout) {
+            panel.addView(metric(Ui.Icon.CLOCK, "总用时", liveTime));
+            ui.gap(panel, 11);
+            ui.divider(panel);
+            ui.gap(panel, 11);
+            panel.addView(metric(Ui.Icon.PIN, "总距离", liveDistance));
+            liveTitle = null;
+            liveSpeed = null;
             liveStatus = null;
             liveDiagnostics = null;
+            return panel;
         }
+
+        LinearLayout quantities = ui.row();
+        quantities.addView(metric(Ui.Icon.CLOCK, "总用时", liveTime), new LinearLayout.LayoutParams(0, Ui.WRAP, 1.12f));
+        ui.space(quantities, 10);
+        ui.divider(quantities);
+        ui.space(quantities, 10);
+        quantities.addView(metric(Ui.Icon.PIN, "总距离", liveDistance), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        panel.addView(quantities);
+        ui.gap(panel, 9);
+        ui.divider(panel);
+        ui.gap(panel, 9);
+
+        LinearLayout status = ui.row();
+        liveSpeed = ui.number("—", 21, Ui.INK);
+        status.addView(metric(Ui.Icon.SPEED, "当前速度", liveSpeed), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        ui.space(status, 9);
+        ui.divider(status);
+        ui.space(status, 9);
+        LinearLayout recording = ui.column();
+        liveTitle = ui.text("正在准备记录", 14, Ui.ACCENT, true);
+        recording.addView(liveTitle);
+        ui.gap(recording, 4);
+        liveStatus = ui.text("正在启动定位…", 12, LIVE_WAIT, false);
+        recording.addView(liveStatus);
+        status.addView(recording, new LinearLayout.LayoutParams(0, Ui.WRAP, 1.18f));
+        panel.addView(status);
+
+        ui.gap(panel, 8);
+        liveDiagnostics = ui.text("", 11.5f, Ui.SECONDARY, false);
+        liveDiagnostics.setBackground(ui.ripple(Color.TRANSPARENT, 6, 0));
+        ui.padding(liveDiagnostics, 0, 4, 0, 2);
+        liveDiagnostics.setOnClickListener(v -> showRecordingDiagnostics());
+        panel.addView(liveDiagnostics);
         return panel;
     }
 
-    private LinearLayout metric(String label, TextView value, int labelColor) {
+    private LinearLayout metric(Ui.Icon icon, String label, TextView value) {
         LinearLayout box = ui.column();
-        box.addView(ui.text(label, 12, labelColor, true));
+        LinearLayout heading = ui.row();
+        heading.addView(ui.symbol(icon, Ui.ACCENT), new LinearLayout.LayoutParams(ui.dp(15), ui.dp(15)));
+        ui.space(heading, 6);
+        heading.addView(ui.text(label, 12.5f, Ui.SECONDARY, true),
+                new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        box.addView(heading);
         ui.gap(box, 4);
-        box.addView(value);
+        box.addView(value, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         return box;
     }
 
@@ -423,15 +456,15 @@ public final class MainActivity extends Activity {
         LinearLayout item = ui.column();
         item.setGravity(Gravity.CENTER);
         item.setMinimumHeight(ui.dp(68));
-        item.setBackground(ui.ripple(selected ? Ui.MINT : Ui.SURFACE, 16,
-                selected ? 0xFF9DCDB5 : Ui.BORDER));
+        item.setBackground(ui.ripple(selected ? Ui.ACCENT : Ui.SURFACE, Ui.RADIUS,
+                selected ? 0 : Ui.BORDER));
         ui.padding(item, 5, 7, 5, 7);
         item.setFocusable(true);
         item.setSelected(selected);
-        item.addView(ui.symbol(add ? Ui.Icon.PLUS : Ui.modeIcon(name), selected ? Ui.ACCENT : Ui.SECONDARY),
+        item.addView(ui.symbol(add ? Ui.Icon.PLUS : Ui.modeIcon(name), selected ? Ui.ON_ACCENT : Ui.INK),
                 new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
         ui.gap(item, 4);
-        TextView label = ui.text(name, 13.5f, selected ? Ui.ACCENT : Ui.INK, selected);
+        TextView label = ui.text(name, 13.5f, selected ? Ui.ON_ACCENT : Ui.INK, selected);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setMaxLines(1);
         label.setGravity(Gravity.CENTER);
@@ -500,24 +533,43 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout lastTripCard(Trip trip) {
-        LinearLayout card = ui.row();
-        card.setBackground(ui.ripple(Ui.SURFACE, 16, Ui.BORDER));
-        ui.padding(card, 12, 11, 12, 11);
+        LinearLayout card = ui.column();
+        card.setBackground(ui.ripple(Ui.SURFACE, Ui.RADIUS, Ui.BORDER));
+        ui.padding(card, 13, 11, 13, 11);
         card.setFocusable(true);
-        card.addView(ui.badge(Ui.Icon.CLOCK, Ui.SOFT, Ui.ACCENT, 38, 21));
-        ui.space(card, 10);
-        LinearLayout details = ui.column();
-        TextView name = ui.text("上次出行 · " + trip.displayName(), 14, Ui.INK, true);
-        name.setMaxLines(2);
+        LinearLayout heading = ui.row();
+        heading.addView(ui.text("上次出行", 14, Ui.INK, true));
+        ui.space(heading, 12);
+        TextView name = ui.text(trip.displayName(), 12.5f, Ui.SECONDARY, false);
+        name.setGravity(Gravity.END);
+        name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        details.addView(name);
-        ui.gap(details, 4);
-        details.addView(ui.text(Formatting.elapsed(trip.elapsedMs()) + "   ·   "
-                + Formatting.kilometers(trip.distanceM()) + " km", 12, Ui.SECONDARY, false));
-        card.addView(details, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-        card.addView(ui.symbol(Ui.Icon.NEXT, Ui.SECONDARY), new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
+        heading.addView(name, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        heading.addView(ui.symbol(Ui.Icon.NEXT, Ui.SECONDARY), new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)));
+        card.addView(heading);
+        ui.gap(card, 8);
+        ui.divider(card);
+        ui.gap(card, 8);
+
+        LinearLayout values = ui.row();
+        values.addView(previousTripMetric(Ui.Icon.CLOCK, Formatting.elapsed(trip.elapsedMs())),
+                new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        ui.space(values, 10);
+        ui.divider(values);
+        ui.space(values, 10);
+        values.addView(previousTripMetric(Ui.Icon.PIN, Formatting.kilometers(trip.distanceM()) + " km"),
+                new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        card.addView(values);
         card.setOnClickListener(v -> openTrip(trip.id()));
         return card;
+    }
+
+    private LinearLayout previousTripMetric(Ui.Icon icon, String value) {
+        LinearLayout row = ui.row();
+        row.addView(ui.symbol(icon, Ui.ACCENT), new LinearLayout.LayoutParams(ui.dp(17), ui.dp(17)));
+        ui.space(row, 7);
+        row.addView(ui.number(value, 16, Ui.INK), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        return row;
     }
 
     private void readLatest() {
@@ -538,10 +590,10 @@ public final class MainActivity extends Activity {
         boolean recentFix = state.hasRecentFix();
         String activity = recentFix ? " · 记录中" : " · 计时中";
         setText(liveTitle, trip == null ? "正在准备记录" : trip.mode() + activity);
-        setText(liveTime, Formatting.elapsed(state.elapsed()));
-        setText(liveDistance, Formatting.kilometers(trip == null ? 0 : trip.distanceM()) + " km");
+        Ui.setNumber(liveTime, Formatting.elapsed(state.elapsed()));
+        Ui.setNumber(liveDistance, Formatting.kilometers(trip == null ? 0 : trip.distanceM()) + " km");
         TrackPoint point = state.lastPoint();
-        setText(liveSpeed, recentFix && point.hasSpeed() ? "约 " + Formatting.speed(point.speedMps()) : "");
+        Ui.setNumber(liveSpeed, recentFix && point.hasSpeed() ? "约 " + Formatting.speed(point.speedMps()) : "—");
         setText(liveStatus, locationStatus(state));
         liveStatus.setTextColor(recentFix ? LIVE_SIGNAL : LIVE_WAIT);
 
@@ -576,7 +628,7 @@ public final class MainActivity extends Activity {
         LocationCapture.Status capture = state.capture();
         long samplingGap = Math.max(background.longestSampleIntervalMs(),
                 state.elapsed() - (state.lastPoint() == null ? 0 : state.lastPoint().offsetMs()));
-        String detail = "RoadLog V1.12\n"
+        String detail = "RoadLog V1.13\n"
                 + "用时 " + Formatting.elapsed(state.elapsed()) + " · 入轨 " + state.trip().pointCount() + " 点\n"
                 + "GPS " + capture.gps() + " · 融合 " + capture.fused()
                 + " · 高德 " + capture.amap() + " · 网络 " + capture.network() + "\n"
@@ -808,9 +860,9 @@ public final class MainActivity extends Activity {
 
     private void renderHistory(int request) {
         LinearLayout page = ui.column();
-        ui.padding(page, 18, 12, 18, 5);
+        ui.padding(page, 16, 12, 16, 6);
         LinearLayout heading = ui.row();
-        heading.addView(ui.title("历史行程", 28), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        heading.addView(ui.title("历史行程", 24), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
         TextView count = ui.text("", 13, Ui.SECONDARY, true);
         heading.addView(count);
         page.addView(heading);
@@ -833,6 +885,8 @@ public final class MainActivity extends Activity {
                     ListView list = new ListView(this);
                     list.setDivider(new ColorDrawable(Color.TRANSPARENT));
                     list.setDividerHeight(ui.dp(8));
+                    list.setClipToPadding(false);
+                    list.setPadding(0, 0, 0, ui.dp(8));
                     list.setAdapter(new HistoryAdapter(trips));
                     list.setOnItemClickListener((parent, view, position, id) -> openTrip(trips.get(position).id()));
                     list.setOnItemLongClickListener((parent, view, position, id) -> {
@@ -854,13 +908,13 @@ public final class MainActivity extends Activity {
     private LinearLayout emptyHistory() {
         LinearLayout empty = ui.column();
         empty.setGravity(Gravity.CENTER);
-        empty.addView(ui.badge(Ui.Icon.MAP, Ui.MINT, Ui.ACCENT, 60, 31));
+        empty.addView(ui.badge(Ui.Icon.MAP, Ui.GOLD_TINT, Ui.ACCENT, 60, 31));
         ui.gap(empty, 13);
         empty.addView(ui.title("还没有出行记录", 19));
         ui.gap(empty, 8);
         empty.addView(ui.text("保存行程后，就能在这里回看路线。", 13, Ui.SECONDARY, false));
         ui.gap(empty, 16);
-        empty.addView(ui.button("去记录", Ui.Icon.PLAY, Ui.ACCENT, Ui.WHITE, () -> switchTo(Tab.RECORD)));
+        empty.addView(ui.button("去记录", Ui.Icon.PLAY, Ui.ACCENT, Ui.ON_ACCENT, () -> switchTo(Tab.RECORD)));
         return empty;
     }
 
@@ -885,7 +939,7 @@ public final class MainActivity extends Activity {
                 fields = (HistoryRow) row.getTag();
             } else {
                 row = ui.row();
-                row.setBackground(ui.shape(Ui.SURFACE, 16, Ui.BORDER));
+                row.setBackground(ui.shape(Ui.SURFACE, Ui.RADIUS, Ui.BORDER));
                 ui.padding(row, 12, 12, 12, 12);
                 FrameLayout icon = new FrameLayout(MainActivity.this);
                 row.addView(icon, new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
@@ -898,16 +952,18 @@ public final class MainActivity extends Activity {
                 left.addView(name);
                 ui.gap(left, 5);
                 left.addView(date);
-                row.addView(left, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+                row.addView(left, new LinearLayout.LayoutParams(0, Ui.WRAP, 1.35f));
                 ui.space(row, 5);
                 LinearLayout right = ui.column();
                 right.setGravity(Gravity.END);
                 TextView distance = ui.number("", 21, Ui.ACCENT);
+                distance.setGravity(Gravity.END);
                 TextView time = ui.text("", 12, Ui.SECONDARY, false);
+                time.setGravity(Gravity.END);
                 right.addView(distance);
                 ui.gap(right, 4);
                 right.addView(time);
-                row.addView(right);
+                row.addView(right, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
                 ui.space(row, 5);
                 row.addView(ui.symbol(Ui.Icon.NEXT, Ui.SECONDARY),
                         new LinearLayout.LayoutParams(ui.dp(19), ui.dp(19)));
@@ -915,10 +971,10 @@ public final class MainActivity extends Activity {
                 row.setTag(fields);
             }
             fields.icon().removeAllViews();
-            fields.icon().addView(ui.badge(Ui.modeIcon(trip.mode()), Ui.MINT, Ui.ACCENT, 40, 23), fill());
+            fields.icon().addView(ui.badge(Ui.modeIcon(trip.mode()), Ui.GOLD_TINT, Ui.ACCENT, 40, 23), fill());
             fields.name().setText(trip.displayName());
             fields.date().setText(Formatting.dateTime(trip.startedAt()));
-            fields.distance().setText(Formatting.kilometers(trip.distanceM()) + " km");
+            Ui.setNumber(fields.distance(), Formatting.kilometers(trip.distanceM()) + " km");
             fields.time().setText(Formatting.elapsed(trip.elapsedMs()));
             return row;
         }
@@ -1024,13 +1080,13 @@ public final class MainActivity extends Activity {
     private void showDetail(Trip trip, List<TrackPoint> points, Geo.SpeedSummary speeds, Geo.SamplingSummary sampling) {
         content.removeAllViews();
         LinearLayout page = ui.column();
-        ui.padding(page, 15, 8, 15, 8);
+        ui.padding(page, 16, 8, 16, 10);
         LinearLayout header = ui.row();
-        header.addView(ui.iconButton(Ui.Icon.BACK, "返回历史", Ui.SURFACE, Ui.ACCENT, () -> {
+        header.addView(ui.iconButton(Ui.Icon.BACK, "返回历史", Color.TRANSPARENT, Ui.INK, () -> {
             tripId = null;
             render();
-        }), new LinearLayout.LayoutParams(ui.dp(45), ui.dp(45)));
-        ui.space(header, 10);
+        }), new LinearLayout.LayoutParams(ui.dp(42), ui.dp(48)));
+        ui.space(header, 6);
         LinearLayout text = ui.column();
         TextView title = ui.title(trip.customName().isEmpty() ? trip.mode() + "记录" : trip.displayName(), 23);
         title.setMaxLines(2);
@@ -1042,7 +1098,7 @@ public final class MainActivity extends Activity {
                 12.5f, Ui.SECONDARY, false));
         header.addView(text, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
         ui.space(header, 6);
-        header.addView(ui.button("管理", null, Ui.SOFT, Ui.ACCENT, () -> showTripActions(trip)));
+        header.addView(ui.button("管理", null, Color.TRANSPARENT, Ui.ACCENT, 14, () -> showTripActions(trip)));
         page.addView(header);
         ui.gap(page, 8);
         page.addView(tripSummary(trip, speeds, sampling));
@@ -1050,36 +1106,41 @@ public final class MainActivity extends Activity {
 
         TripMap map = createMap(false);
         map.append(points);
-        boolean compact = getResources().getConfiguration().screenHeightDp < 570;
-        page.addView(mapFrame(map, false), new LinearLayout.LayoutParams(Ui.MATCH, compact ? ui.dp(260) : 0,
-                compact ? 0 : 1));
+        page.addView(mapFrame(map, false), new LinearLayout.LayoutParams(Ui.MATCH, ui.dp(248), 1));
         ui.gap(page, 8);
         boolean gaps = points.stream().anyMatch(TrackPoint::gapBefore);
         page.addView(inspectionPanel(map, trip, points.isEmpty(), gaps));
-        content.addView(compact ? ui.scroll(page) : page, fill());
+        ScrollView scroll = ui.scroll(page);
+        scroll.setFillViewport(true);
+        content.addView(scroll, fill());
         map.fit();
     }
 
     private LinearLayout tripSummary(Trip trip, Geo.SpeedSummary speeds, Geo.SamplingSummary sampling) {
-        LinearLayout card = ui.card(11);
-        ui.padding(card, 14, 10, 14, 10);
+        LinearLayout card = ui.card(13);
         LinearLayout row = ui.row();
-        row.addView(metric("总用时", ui.number(Formatting.elapsed(trip.elapsedMs()), 25, Ui.INK), Ui.SECONDARY),
+        row.addView(metric(Ui.Icon.CLOCK, "总用时", ui.number(Formatting.elapsed(trip.elapsedMs()), 28, Ui.INK)),
+                new LinearLayout.LayoutParams(0, Ui.WRAP, 1.12f));
+        ui.space(row, 10);
+        ui.divider(row);
+        ui.space(row, 10);
+        row.addView(metric(Ui.Icon.PIN, "总距离", ui.number(Formatting.kilometers(trip.distanceM()) + " km", 28, Ui.INK)),
                 new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-        row.addView(metric("总距离", ui.number(Formatting.kilometers(trip.distanceM()) + " km", 25, Ui.ACCENT),
-                Ui.SECONDARY), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
         card.addView(row);
         ui.gap(card, 8);
-        View divider = new View(this);
-        divider.setBackgroundColor(Ui.BORDER);
-        card.addView(divider, new LinearLayout.LayoutParams(Ui.MATCH, ui.dp(1)));
+        ui.divider(card);
         ui.gap(card, 8);
 
         LinearLayout speedRow = ui.row();
         addSpeedMetric(speedRow, "最高速度", speeds.highestMps());
+        ui.space(speedRow, 10);
+        ui.divider(speedRow);
+        ui.space(speedRow, 10);
         addSpeedMetric(speedRow, "平均速度", speeds.averageMps());
         card.addView(speedRow);
-        ui.gap(card, 6);
+        ui.gap(card, 8);
+        ui.divider(card);
+        ui.gap(card, 8);
         String end = Formatting.date(trip.startedAt(), "yyyyMMdd").equals(Formatting.date(trip.endedAt(), "yyyyMMdd"))
                 ? Formatting.clock(trip.endedAt()) : Formatting.date(trip.endedAt(), "MM/dd HH:mm:ss");
         card.addView(ui.text("出发 " + Formatting.clock(trip.startedAt()) + "  →  结束 " + end,
@@ -1088,7 +1149,7 @@ public final class MainActivity extends Activity {
             ui.gap(card, 5);
             TextView gapInfo = ui.text("采样间隔 ≥15秒 " + sampling.gaps() + " 段 · 合计 "
                     + Formatting.elapsed(sampling.totalGapMs()) + " · 最长 "
-                    + Formatting.elapsed(sampling.longestMs()) + " · 查看诊断", 11.5f, Ui.DANGER, false);
+                    + Formatting.elapsed(sampling.longestMs()) + " · 查看诊断", 11.5f, Ui.DANGER_TEXT, false);
             gapInfo.setOnClickListener(v -> showSavedDiagnosis(trip));
             card.addView(gapInfo);
         }
@@ -1097,74 +1158,92 @@ public final class MainActivity extends Activity {
 
     private void addSpeedMetric(LinearLayout row, String label, double mps) {
         String value = mps >= 0 && Double.isFinite(mps) ? Formatting.speed(mps) : "—";
-        row.addView(metric(label, ui.number(value, 19, Ui.INK), Ui.SECONDARY),
+        row.addView(metric(Ui.Icon.SPEED, label, ui.number(value, 21, Ui.INK)),
                 new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
     }
 
     private LinearLayout inspectionPanel(TripMap map, Trip trip, boolean empty, boolean gaps) {
         LinearLayout panel = ui.card(10);
-        ui.padding(panel, 12, 9, 12, 9);
-        panel.setMinimumHeight(ui.dp(83));
-        TextView value = ui.text(empty ? "无可查询的速度" : "点路线查看速度", 17, Ui.INK, true);
+        ui.padding(panel, 12, 12, 12, 12);
+        panel.setMinimumHeight(ui.dp(68));
+        panel.setGravity(Gravity.CENTER);
+        TextView value = ui.text(empty ? "无可查询的速度" : "点路线查看速度", 16, Ui.ACCENT, true);
+        value.setGravity(Gravity.CENTER);
         panel.addView(value);
         ui.gap(panel, 4);
         TextView time = ui.text(empty ? "本次行程没有采到可用定位点。"
                 : "可点起终点之间的任意位置。", 12.5f, Ui.SECONDARY, false);
+        time.setGravity(Gravity.CENTER);
         panel.addView(time);
-        ui.gap(panel, 3);
         TextView hint = ui.text(gaps ? "灰色虚线表示定位中断或来源切换" : "", 11, Ui.SECONDARY, false);
+        hint.setGravity(Gravity.CENTER);
+        hint.setVisibility(gaps ? View.VISIBLE : View.GONE);
+        ui.padding(hint, 0, 4, 0, 0);
         panel.addView(hint);
         map.setInspectionListener((item, multiple) -> {
             if (item.gap()) {
                 value.setText("定位中断");
+                value.setTextColor(Ui.DANGER_TEXT);
                 time.setText("这段没有可用的速度数据。");
                 hint.setText("虚线连接未连续采样的两个位置");
             } else {
                 Geo.Speed speed = item.speed();
                 value.setText(speed.available() ? "约 " + Formatting.speed(speed.metersPerSecond()) : "速度数据不足");
+                value.setTextColor(Ui.ACCENT);
                 time.setText("经过 " + Formatting.clock(trip.startedAt() + item.offsetMs())
                         + "   ·   出发后 " + Formatting.elapsed(item.offsetMs()));
                 String label = speed.available()
                         ? (speed.calculated() ? "根据附近轨迹估算" : "根据定位速度估算") : "";
                 hint.setText(multiple ? (label.isEmpty() ? "" : label + " · ") + "再点一次可切换经过时间" : label);
             }
+            hint.setVisibility(hint.length() == 0 ? View.GONE : View.VISIBLE);
         });
         return panel;
     }
 
     private FrameLayout mapFrame(TripMap map, boolean live) {
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackground(ui.shape(Ui.SOFT, 18, Ui.BORDER));
+        frame.setBackground(ui.shape(Ui.MAP_SURFACE, Ui.RADIUS, Ui.MAP_BORDER));
         frame.setClipToOutline(true);
         frame.addView(map.view(), fill());
         if (resumed) map.resume();
 
         LinearLayout controls = ui.column();
-        controls.addView(ui.iconButton(Ui.Icon.PLUS, "放大地图", Ui.WHITE, Ui.INK, () -> map.zoomBy(1)),
-                new LinearLayout.LayoutParams(ui.dp(43), ui.dp(43)));
-        ui.gap(controls, 5);
-        controls.addView(ui.iconButton(Ui.Icon.MINUS, "缩小地图", Ui.WHITE, Ui.INK, () -> map.zoomBy(-1)),
-                new LinearLayout.LayoutParams(ui.dp(43), ui.dp(43)));
-        ui.gap(controls, 5);
-        controls.addView(ui.iconButton(Ui.Icon.TARGET, live ? "回到当前位置" : "查看完整路线",
-                        Ui.WHITE, Ui.ACCENT, map::fitOrFollow),
-                new LinearLayout.LayoutParams(ui.dp(43), ui.dp(43)));
-        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP | Gravity.END);
-        top.topMargin = ui.dp(8);
-        top.rightMargin = ui.dp(8);
-        frame.addView(controls, top);
+        LinearLayout zoom = ui.column();
+        zoom.setBackground(ui.shape(Ui.MAP_SURFACE, Ui.RADIUS, Ui.MAP_BORDER));
+        zoom.setClipToOutline(true);
+        zoom.setElevation(ui.dp(2));
+        zoom.addView(ui.iconButton(Ui.Icon.PLUS, "放大地图", Color.TRANSPARENT, Ui.MAP_INK, () -> map.zoomBy(1)),
+                new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
+        ui.divider(zoom, Ui.MAP_BORDER);
+        zoom.addView(ui.iconButton(Ui.Icon.MINUS, "缩小地图", Color.TRANSPARENT, Ui.MAP_INK, () -> map.zoomBy(-1)),
+                new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
+        controls.addView(zoom);
+        ui.gap(controls, 7);
+        FrameLayout center = ui.iconButton(Ui.Icon.TARGET, live ? "回到当前位置" : "查看完整路线",
+                Ui.MAP_SURFACE, Ui.MAP_INK, map::fitOrFollow);
+        center.setElevation(ui.dp(2));
+        controls.addView(center, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
+        FrameLayout.LayoutParams controlsPosition = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP,
+                Gravity.BOTTOM | Gravity.END);
+        controlsPosition.bottomMargin = ui.dp(42);
+        controlsPosition.rightMargin = ui.dp(8);
+        frame.addView(controls, controlsPosition);
 
-        String label = map instanceof AmapTripMap ? "地图设置" : MapSource.load(this).credit() + " · 设置";
-        TextView attribution = ui.text(label, 10.5f, Ui.INK, true);
+        boolean amap = map instanceof AmapTripMap;
+        String label = amap ? "地图设置" : MapSource.load(this).credit() + " · 设置";
+        TextView attribution = ui.text(label, 10.5f, Ui.MAP_INK, true);
         attribution.setMaxWidth(ui.dp(215));
         attribution.setMaxLines(2);
         attribution.setEllipsize(TextUtils.TruncateAt.END);
         ui.padding(attribution, 7, 5, 7, 5);
-        attribution.setBackground(ui.ripple(0xF4FFFFFF, 7, 0));
+        attribution.setBackground(ui.ripple(0xF4F5F3ED, 5, 0));
         attribution.setOnClickListener(v -> configureMap());
         attribution.setFocusable(true);
-        FrameLayout.LayoutParams foot = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM | Gravity.END);
+        FrameLayout.LayoutParams foot = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP,
+                Gravity.BOTTOM | (amap ? Gravity.END : Gravity.START));
         foot.bottomMargin = ui.dp(5);
+        foot.leftMargin = ui.dp(5);
         foot.rightMargin = ui.dp(5);
         frame.addView(attribution, foot);
         return frame;

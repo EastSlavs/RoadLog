@@ -33,9 +33,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class AmapTripMap extends FrameLayout implements TripMap {
-    private static final int LINE = 0xFF087254;
-    private static final int GAP = 0xFF697C70;
-    private static final int PREVIEW = 0xFFDA8238;
     private static final int CHUNK_POINTS = 256;
     private static final LatLng CHINA = new LatLng(34.3, 105.5);
 
@@ -50,6 +47,7 @@ final class AmapTripMap extends FrameLayout implements TripMap {
     private final List<LatLng> activePoints = new ArrayList<>();
     private final Runnable loadTimeout = this::showLoadTimeout;
     private Polyline activeLine;
+    private Polyline activeOutline;
     private Marker current;
     private Marker rough;
     private Circle accuracy;
@@ -91,8 +89,8 @@ final class AmapTripMap extends FrameLayout implements TripMap {
         map = initialized;
         engine.setContentDescription(live ? "高德行程地图" : "高德行程地图，点路线查看速度");
         addView(engine, new LayoutParams(Ui.MATCH, Ui.MATCH));
-        mapStatus = ui.text("正在加载高德底图", 12, Ui.INK, true);
-        mapStatus.setBackground(ui.ripple(Ui.WHITE, 10, 0));
+        mapStatus = ui.text("正在加载高德底图", 12, Ui.MAP_INK, true);
+        mapStatus.setBackground(ui.ripple(Ui.MAP_SURFACE, Ui.RADIUS, 0));
         ui.padding(mapStatus, 9, 8, 9, 8);
         mapStatus.setOnClickListener(v -> retry.run());
         LayoutParams label = new LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP | Gravity.START);
@@ -145,7 +143,7 @@ final class AmapTripMap extends FrameLayout implements TripMap {
         }
         GpsFilter.Fix fix = reading.fix();
         previewPosition = position(fix.latitude(), fix.longitude());
-        if (rough == null) rough = marker(previewPosition, PREVIEW, 6, 12);
+        if (rough == null) rough = marker(previewPosition, Ui.PREVIEW_POSITION, 6, 12);
         else {
             rough.setPosition(previewPosition);
             rough.setVisible(true);
@@ -153,7 +151,7 @@ final class AmapTripMap extends FrameLayout implements TripMap {
         if (reading.hasAccuracy()) {
             if (accuracy == null) {
                 accuracy = map.addCircle(new CircleOptions().center(previewPosition).radius(fix.accuracyM())
-                        .strokeWidth(ui.dp(1)).strokeColor(0xB8DB8238).fillColor(0x36DB8238));
+                        .strokeWidth(ui.dp(1)).strokeColor(Ui.PREVIEW_STROKE).fillColor(Ui.PREVIEW_FILL));
             } else {
                 accuracy.setCenter(previewPosition);
                 accuracy.setRadius(fix.accuracyM());
@@ -173,7 +171,7 @@ final class AmapTripMap extends FrameLayout implements TripMap {
         for (TrackPoint point : additional) appendPoint(point);
         LatLng last = positions.get(positions.size() - 1);
         if (positions.size() > 1) {
-            if (current == null) current = marker(last, live ? LINE : PREVIEW, 6, 10);
+            if (current == null) current = marker(last, live ? Ui.ROUTE_COLOR : Ui.ROUTE_END, 6, 10);
             else current.setPosition(last);
         }
         if (follow && preview == null) recenter(last, first);
@@ -182,15 +180,16 @@ final class AmapTripMap extends FrameLayout implements TripMap {
     private void appendPoint(TrackPoint point) {
         LatLng next = position(point.latitude(), point.longitude());
         if (positions.isEmpty()) {
-            marker(next, LINE, 5, 9);
+            marker(next, Ui.ROUTE_START, 5, 9);
         } else {
             LatLng previous = positions.get(positions.size() - 1);
             if (point.gapBefore() || activePoints.size() >= CHUNK_POINTS) {
                 activePoints.clear();
                 activeLine = null;
+                activeOutline = null;
                 if (point.gapBefore()) {
                     map.addPolyline(new PolylineOptions().add(previous, next).width(ui.dp(3))
-                            .color(GAP).setDottedLine(true).zIndex(3));
+                            .color(Ui.ROUTE_GAP).setDottedLine(true).zIndex(3));
                 } else {
                     activePoints.add(previous);
                 }
@@ -199,9 +198,14 @@ final class AmapTripMap extends FrameLayout implements TripMap {
         activePoints.add(next);
         if (activePoints.size() >= 2) {
             if (activeLine == null) {
+                activeOutline = map.addPolyline(new PolylineOptions().addAll(activePoints)
+                        .width(ui.dp(7.5f)).color(Ui.ROUTE_OUTLINE).zIndex(4));
                 activeLine = map.addPolyline(new PolylineOptions().addAll(activePoints)
-                        .width(ui.dp(5)).color(LINE).zIndex(4));
-            } else activeLine.setPoints(new ArrayList<>(activePoints));
+                        .width(ui.dp(4.5f)).color(Ui.ROUTE_COLOR).zIndex(5));
+            } else {
+                activeOutline.setPoints(new ArrayList<>(activePoints));
+                activeLine.setPoints(new ArrayList<>(activePoints));
+            }
         }
         positions.add(next);
         points.add(point);
@@ -279,7 +283,7 @@ final class AmapTripMap extends FrameLayout implements TripMap {
         double f = selected.fraction();
         LatLng along = new LatLng(a.latitude + (b.latitude - a.latitude) * f,
                 a.longitude + (b.longitude - a.longitude) * f);
-        if (selectionMarker == null) selectionMarker = marker(along, Ui.INK, 8, 15);
+        if (selectionMarker == null) selectionMarker = marker(along, Ui.MAP_INK, 8, 15);
         else selectionMarker.setPosition(along);
         inspector.inspect(Geo.inspect(points, selected.from(), selected.to(), f), hit.multipleVisits());
     }
@@ -292,6 +296,10 @@ final class AmapTripMap extends FrameLayout implements TripMap {
         Canvas canvas = new Canvas(image);
         paint.setColor(Color.WHITE);
         canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
+        if (color == Ui.ROUTE_COLOR) {
+            paint.setColor(Ui.ROUTE_OUTLINE);
+            canvas.drawCircle(size / 2f, size / 2f, radius + ui.dp(1), paint);
+        }
         paint.setColor(color);
         canvas.drawCircle(size / 2f, size / 2f, radius, paint);
         BitmapDescriptor icon = BitmapDescriptorFactory.fromBitmap(image);
